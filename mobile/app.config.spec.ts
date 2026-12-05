@@ -11,18 +11,26 @@ function pluginOptions(config: ExpoConfig, name: string): Record<string, unknown
   return Array.isArray(entry) ? (entry[1] as Record<string, unknown>) : undefined;
 }
 
+const OVERRIDES = ['COMPANION_IOS_BUNDLE_ID', 'COMPANION_APP_VERSION', 'COMPANION_BUILD_NUMBER'] as const;
+
 describe('app config', () => {
-  const originalBundleId = process.env.COMPANION_IOS_BUNDLE_ID;
-  afterEach(() => {
-    if (originalBundleId === undefined) {
-      delete process.env.COMPANION_IOS_BUNDLE_ID;
-    } else {
-      process.env.COMPANION_IOS_BUNDLE_ID = originalBundleId;
+  const original = OVERRIDES.map((name) => [name, process.env[name]] as const);
+  beforeEach(() => {
+    for (const name of OVERRIDES) {
+      delete process.env[name];
+    }
+  });
+  afterAll(() => {
+    for (const [name, value] of original) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
     }
   });
 
   test('identity follows the com.companionintelligence.<product> convention', () => {
-    delete process.env.COMPANION_IOS_BUNDLE_ID;
     const config = resolve();
     expect(config.name).toBe('Companion for Mentra');
     expect(APP_ID).toBe('com.companionintelligence.mentra');
@@ -68,6 +76,39 @@ describe('app config', () => {
     expect(android?.blockedPermissions).toEqual(ANDROID_BLOCKED_PERMISSIONS);
     expect(ANDROID_BLOCKED_PERMISSIONS).not.toContain('android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE');
     expect(resolve().plugins).toContain('./plugins/withConnectedDeviceForegroundService');
+  });
+
+  test('the environment can set the version and both store build numbers', () => {
+    process.env.COMPANION_APP_VERSION = ' 1.4.0 ';
+    process.env.COMPANION_BUILD_NUMBER = '2100000000';
+    const config = resolve();
+    expect(config.version).toBe('1.4.0');
+    expect(config.ios?.buildNumber).toBe('2100000000');
+    expect(config.android?.versionCode).toBe(2100000000);
+  });
+
+  test('empty version variables keep the committed values', () => {
+    const committed = resolve();
+    process.env.COMPANION_APP_VERSION = '';
+    process.env.COMPANION_BUILD_NUMBER = '';
+    expect(resolve()).toEqual(committed);
+    expect(committed.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(committed.ios?.buildNumber).toMatch(/^[1-9]\d*$/);
+    expect(committed.android?.versionCode).toBeGreaterThanOrEqual(1);
+  });
+
+  test.each(['1.4', '1.4.0-beta', '01.4.0', 'v1.4.0', '10000.0.0'])('rejects the version %p', (value) => {
+    process.env.COMPANION_APP_VERSION = value;
+    expect(resolve).toThrow('COMPANION_APP_VERSION');
+  });
+
+  test.each(['0', '007', '-1', '1.5', '2100000001', 'two'])('rejects the build number %p', (value) => {
+    process.env.COMPANION_BUILD_NUMBER = value;
+    expect(resolve).toThrow('COMPANION_BUILD_NUMBER');
+  });
+
+  test('release builds can be left unsigned for a separate signing step', () => {
+    expect(resolve().plugins).toContain('./plugins/withAndroidUnsignedRelease');
   });
 
   test('keeps the Xcode 27 / iOS 27 fixes', () => {

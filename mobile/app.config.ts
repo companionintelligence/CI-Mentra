@@ -19,6 +19,36 @@ function iosBundleIdentifier(): string {
   return process.env.COMPANION_IOS_BUNDLE_ID?.trim() || APP_ID;
 }
 
+/**
+ * Release builds can take their numbers from the environment at prebuild time:
+ * COMPANION_APP_VERSION (like 1.2.3) sets the version, and COMPANION_BUILD_NUMBER sets both the
+ * iOS build number and the Android versionCode. Unset or empty keeps the committed values below.
+ */
+function versionOverride(): string | undefined {
+  const value = process.env.COMPANION_APP_VERSION?.trim();
+  if (!value) {
+    return undefined;
+  }
+  if (!/^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})$/.test(value)) {
+    throw new Error('COMPANION_APP_VERSION must be three numbers up to 9999 with no leading zeros, like 1.2.3.');
+  }
+  return value;
+}
+
+/** Google Play's largest versionCode. */
+const MAX_BUILD_NUMBER = 2100000000;
+
+function buildNumberOverride(): number | undefined {
+  const value = process.env.COMPANION_BUILD_NUMBER?.trim();
+  if (!value) {
+    return undefined;
+  }
+  if (!/^[1-9]\d*$/.test(value) || Number(value) > MAX_BUILD_NUMBER) {
+    throw new Error(`COMPANION_BUILD_NUMBER must be a whole number from 1 to ${MAX_BUILD_NUMBER}.`);
+  }
+  return Number(value);
+}
+
 export const BLUETOOTH_USAGE =
   'Companion uses Bluetooth to find your smart glasses, connect to them, and show their status.';
 
@@ -75,14 +105,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   slug: 'companion-mentra',
   // Redirect scheme for the CI-Portal sign-in (companion://oidc/callback). Same scheme as Companion Memory.
   scheme: 'companion',
-  version: '0.1.0',
+  version: versionOverride() ?? '0.1.0',
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',
   icon: './assets/icon.png',
   splash: SPLASH,
   ios: {
     bundleIdentifier: iosBundleIdentifier(),
-    buildNumber: '2',
+    buildNumber: String(buildNumberOverride() ?? 2),
     supportsTablet: false,
     // iOS reads its splash from here: the top-level splash has no dark variant on iOS.
     splash: SPLASH,
@@ -97,7 +127,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: APP_ID,
-    versionCode: 1,
+    versionCode: buildNumberOverride() ?? 1,
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       monochromeImage: './assets/adaptive-icon-monochrome.png',
@@ -137,6 +167,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-secure-store',
     'expo-web-browser',
     './plugins/withAndroid16KbPageSize',
+    './plugins/withAndroidUnsignedRelease',
     './plugins/withConnectedDeviceForegroundService',
     './plugins/withPodsDeploymentTarget',
     './plugins/withSceneLifecycle',
