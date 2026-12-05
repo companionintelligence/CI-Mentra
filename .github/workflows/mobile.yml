@@ -169,9 +169,10 @@ jobs:
           EXPECTED_VERSION: ${{ steps.app.outputs.version }}
           EXPECTED_BUILD: ${{ steps.app.outputs.ios_build }}
         run: |
+          # arm64 only, the architecture of Apple silicon Macs, so the app is compiled once.
           xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/derived" -quiet CODE_SIGNING_ALLOWED=NO build
+            -derivedDataPath "$RUNNER_TEMP/derived" -quiet ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
           app="$RUNNER_TEMP/derived/Build/Products/Release-iphonesimulator/$SCHEME.app"
           bash ../scripts/ci/ios-check.sh "$app" simulator
           mkdir -p "$RUNNER_TEMP/out/simulator"

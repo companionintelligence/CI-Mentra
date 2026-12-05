@@ -357,8 +357,8 @@ The **Mobile app** workflow (`.github/workflows/mobile.yml`) runs only when star
 
 Artifacts, named with the version, build number, commit and run attempt:
 
-- **iOS:** the unsigned Simulator app, the unsigned device archive (with its dSYMs) and, when
-  signing, the App Store IPA with `SHA256SUMS`.
+- **iOS:** the unsigned Simulator app (arm64, for Apple silicon Macs), the unsigned device
+  archive (with its dSYMs) and, when signing, the App Store IPA with `SHA256SUMS`.
 - **Android:** an APK signed with a throwaway key made for the run, for test devices (uninstall
   the app before installing the APK of another run), the unsigned app bundle and, when signing,
   the app bundle signed with the upload key. Nothing is uploaded to Google Play.
