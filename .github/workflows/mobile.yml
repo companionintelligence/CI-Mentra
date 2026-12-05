@@ -1,0 +1,409 @@
+name: Mobile app
+
+# Builds the Companion for Mentra phone app (mobile/). Started by hand only.
+#
+# - iOS: an unsigned Simulator build and an unsigned device archive, which need no secrets. With
+#   `sign` and the Apple signing secrets the archive is exported as an App Store IPA, and with
+#   `testflight` and an App Store Connect API key it is also uploaded to TestFlight.
+# - Android: an unsigned app bundle, and an APK signed with a throwaway key for test devices. With
+#   `sign` and the upload keystore secrets the app bundle is also signed for Google Play. Nothing
+#   is uploaded to Google Play.
+#
+# `sign` and `testflight` are off by default, so a plain run only builds and checks. The secrets
+# are listed in mobile/README.md#building-in-github-actions.
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platforms to build
+        type: choice
+        options: [both, ios, android]
+        default: both
+      sign:
+        description: Sign for the stores (needs the signing secrets)
+        type: boolean
+        default: false
+      testflight:
+        description: Upload the signed iOS build to TestFlight (needs sign, build_number and an App Store Connect API key)
+        type: boolean
+        default: false
+      version:
+        description: App version such as 0.2.0 (empty uses app.config.ts)
+        type: string
+        default: ''
+      build_number:
+        description: iOS build number and Android versionCode (empty uses app.config.ts)
+        type: string
+        default: ''
+      xcode:
+        description: Xcode for the iOS build (from April 2027 App Store uploads need Xcode 27)
+        type: choice
+        options: ['26.6', '27.1', '27.2']
+        default: '26.6'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-app-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  APP_ID: com.companionintelligence.mentra
+  EXPO_NO_TELEMETRY: '1'
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ios: ${{ steps.plan.outputs.ios }}
+      android: ${{ steps.plan.outputs.android }}
+      ios_sign: ${{ steps.plan.outputs.ios_sign }}
+      testflight: ${{ steps.plan.outputs.testflight }}
+      android_sign: ${{ steps.plan.outputs.android_sign }}
+      version: ${{ steps.plan.outputs.version }}
+      build_number: ${{ steps.plan.outputs.build_number }}
+      ios_sign_note: ${{ steps.plan.outputs.ios_sign_note }}
+      testflight_note: ${{ steps.plan.outputs.testflight_note }}
+      android_sign_note: ${{ steps.plan.outputs.android_sign_note }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Decide what to build and sign
+        id: plan
+        run: bash mobile/scripts/ci/plan.sh
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          SIGN: ${{ inputs.sign }}
+          TESTFLIGHT: ${{ inputs.testflight }}
+          VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          # Only whether each secret is set; this job never receives a value.
+          HAS_IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 != '' }}
+          HAS_IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD != '' }}
+          HAS_IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 != '' }}
+          HAS_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID != '' }}
+          HAS_APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID != '' }}
+          HAS_APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID != '' }}
+          HAS_APPSTORE_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY != '' }}
+          HAS_ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          HAS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+          HAS_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
+          HAS_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+
+  ios:
+    name: iOS
+    needs: plan
+    if: needs.plan.outputs.ios == 'true'
+    runs-on: ${{ startsWith(inputs.xcode, '27') && 'xcode-27' || 'macos-26' }}
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ inputs.xcode }}.app/Contents/Developer
+      COMPANION_APP_VERSION: ${{ needs.plan.outputs.version }}
+      COMPANION_BUILD_NUMBER: ${{ needs.plan.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Check the selected Xcode
+        run: |
+          if [ ! -d "$DEVELOPER_DIR" ]; then
+            echo "::error::$DEVELOPER_DIR is not on this runner"
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          xcodebuild -version
+      - name: Install dependencies
+        working-directory: mobile
+        run: npm ci
+      - name: Type check and test
+        working-directory: mobile
+        run: |
+          npm run typecheck
+          npm test
+      - name: Read the app version
+        id: app
+        working-directory: mobile
+        run: |
+          npx --no-install expo config --json | node scripts/ci/app-info.mjs >>"$GITHUB_OUTPUT"
+          echo "sha=${GITHUB_SHA::7}" >>"$GITHUB_OUTPUT"
+      - name: Generate the Xcode project and install pods
+        id: project
+        working-directory: mobile
+        run: |
+          npx --no-install expo prebuild --platform ios --no-install
+          cd ios || exit 1
+          pod install
+          count=0
+          for candidate in *.xcworkspace; do
+            if [ -d "$candidate" ]; then
+              workspace="$candidate"
+              count=$((count + 1))
+            fi
+          done
+          if [ "$count" -ne 1 ]; then
+            echo "::error::expected one Xcode workspace in mobile/ios, found $count"
+            exit 1
+          fi
+          echo "workspace=$workspace" >>"$GITHUB_OUTPUT"
+          echo "scheme=${workspace%.xcworkspace}" >>"$GITHUB_OUTPUT"
+      - name: Build for the Simulator (unsigned)
+        id: simulator
+        working-directory: mobile/ios
+        env:
+          WORKSPACE: ${{ steps.project.outputs.workspace }}
+          SCHEME: ${{ steps.project.outputs.scheme }}
+          EXPECTED_BUNDLE_ID: ${{ env.APP_ID }}
+          EXPECTED_VERSION: ${{ steps.app.outputs.version }}
+          EXPECTED_BUILD: ${{ steps.app.outputs.ios_build }}
+        run: |
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/derived" -quiet CODE_SIGNING_ALLOWED=NO build
+          app="$RUNNER_TEMP/derived/Build/Products/Release-iphonesimulator/$SCHEME.app"
+          bash ../scripts/ci/ios-check.sh "$app" simulator
+          mkdir -p "$RUNNER_TEMP/out/simulator"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/out/simulator/$SCHEME-simulator-unsigned.zip"
+      - name: Upload the unsigned Simulator build
+        id: simulator_upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: companion-mentra-ios-simulator-unsigned-${{ steps.app.outputs.version }}-${{ steps.app.outputs.ios_build }}-${{ steps.app.outputs.sha }}-attempt${{ github.run_attempt }}
+          path: ${{ runner.temp }}/out/simulator/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive for devices (unsigned)
+        id: archive
+        working-directory: mobile/ios
+        env:
+          WORKSPACE: ${{ steps.project.outputs.workspace }}
+          SCHEME: ${{ steps.project.outputs.scheme }}
+          EXPECTED_BUNDLE_ID: ${{ env.APP_ID }}
+          EXPECTED_VERSION: ${{ steps.app.outputs.version }}
+          EXPECTED_BUILD: ${{ steps.app.outputs.ios_build }}
+        run: |
+          # Archived unsigned, so no build script runs with signing keys; exporting signs it.
+          archive="$RUNNER_TEMP/archive/$SCHEME.xcarchive"
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/derived" -archivePath "$archive" -quiet \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= archive
+          bash ../scripts/ci/ios-check.sh "$archive/Products/Applications/$SCHEME.app" device
+          mkdir -p "$RUNNER_TEMP/out/archive"
+          ditto -c -k --keepParent "$archive" "$RUNNER_TEMP/out/archive/$SCHEME-unsigned.xcarchive.zip"
+          echo "path=$archive" >>"$GITHUB_OUTPUT"
+      - name: Upload the unsigned device archive
+        id: archive_upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: companion-mentra-ios-archive-unsigned-${{ steps.app.outputs.version }}-${{ steps.app.outputs.ios_build }}-${{ steps.app.outputs.sha }}-attempt${{ github.run_attempt }}
+          path: ${{ runner.temp }}/out/archive/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Export the signed App Store IPA
+        id: export
+        if: needs.plan.outputs.ios_sign == 'true'
+        run: bash mobile/scripts/ci/ios-export.sh export
+        env:
+          ARCHIVE_PATH: ${{ steps.archive.outputs.path }}
+          EXPORT_DIR: ${{ runner.temp }}/out/ipa
+          BUNDLE_ID: ${{ env.APP_ID }}
+          APPLE_TEAM_ID: ${{ needs.plan.outputs.ios_sign == 'true' && secrets.APPLE_TEAM_ID || '' }}
+          IOS_DIST_CERT_P12_BASE64: ${{ needs.plan.outputs.ios_sign == 'true' && secrets.IOS_DIST_CERT_P12_BASE64 || '' }}
+          IOS_DIST_CERT_PASSWORD: ${{ needs.plan.outputs.ios_sign == 'true' && secrets.IOS_DIST_CERT_PASSWORD || '' }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ needs.plan.outputs.ios_sign == 'true' && secrets.IOS_PROVISIONING_PROFILE_BASE64 || '' }}
+      - name: Upload the signed IPA
+        id: ipa_upload
+        if: steps.export.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: companion-mentra-ios-app-store-signed-${{ steps.app.outputs.version }}-${{ steps.app.outputs.ios_build }}-${{ steps.app.outputs.sha }}-attempt${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/out/ipa/*.ipa
+            ${{ runner.temp }}/out/ipa/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload to TestFlight
+        id: testflight
+        if: needs.plan.outputs.testflight == 'true' && steps.export.outcome == 'success'
+        run: bash mobile/scripts/ci/ios-export.sh upload
+        env:
+          ARCHIVE_PATH: ${{ steps.archive.outputs.path }}
+          BUNDLE_ID: ${{ env.APP_ID }}
+          APPLE_TEAM_ID: ${{ needs.plan.outputs.testflight == 'true' && secrets.APPLE_TEAM_ID || '' }}
+          IOS_DIST_CERT_P12_BASE64: ${{ needs.plan.outputs.testflight == 'true' && secrets.IOS_DIST_CERT_P12_BASE64 || '' }}
+          IOS_DIST_CERT_PASSWORD: ${{ needs.plan.outputs.testflight == 'true' && secrets.IOS_DIST_CERT_PASSWORD || '' }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ needs.plan.outputs.testflight == 'true' && secrets.IOS_PROVISIONING_PROFILE_BASE64 || '' }}
+          APPSTORE_KEY_ID: ${{ needs.plan.outputs.testflight == 'true' && secrets.APPSTORE_KEY_ID || '' }}
+          APPSTORE_ISSUER_ID: ${{ needs.plan.outputs.testflight == 'true' && secrets.APPSTORE_ISSUER_ID || '' }}
+          APPSTORE_PRIVATE_KEY: ${{ needs.plan.outputs.testflight == 'true' && secrets.APPSTORE_PRIVATE_KEY || '' }}
+      - name: Summarise
+        if: always()
+        run: |
+          bash mobile/scripts/ci/summary.sh iOS \
+            "Simulator build and checks" "$SIMULATOR" "" \
+            "Unsigned Simulator build artifact" "$SIMULATOR_UPLOAD" "" \
+            "Device archive and checks" "$ARCHIVE" "" \
+            "Unsigned archive artifact" "$ARCHIVE_UPLOAD" "" \
+            "Signed App Store IPA" "$EXPORT" "$SIGN_NOTE" \
+            "Signed IPA artifact" "$IPA_UPLOAD" "$SIGN_NOTE" \
+            "TestFlight upload" "$TESTFLIGHT" "$TESTFLIGHT_NOTE"
+        env:
+          SIMULATOR: ${{ steps.simulator.outcome }}
+          SIMULATOR_UPLOAD: ${{ steps.simulator_upload.outcome }}
+          ARCHIVE: ${{ steps.archive.outcome }}
+          ARCHIVE_UPLOAD: ${{ steps.archive_upload.outcome }}
+          EXPORT: ${{ steps.export.outcome }}
+          IPA_UPLOAD: ${{ steps.ipa_upload.outcome }}
+          TESTFLIGHT: ${{ steps.testflight.outcome }}
+          SIGN_NOTE: ${{ needs.plan.outputs.ios_sign_note }}
+          TESTFLIGHT_NOTE: ${{ needs.plan.outputs.testflight_note }}
+
+  android:
+    name: Android
+    needs: plan
+    if: needs.plan.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMPANION_APP_VERSION: ${{ needs.plan.outputs.version }}
+      COMPANION_BUILD_NUMBER: ${{ needs.plan.outputs.build_number }}
+      BUILD_TOOLS_VERSION: 36.0.0
+      BUNDLETOOL_VERSION: 1.18.3
+      BUNDLETOOL_SHA256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
+      APK: mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
+      AAB: mobile/android/app/build/outputs/bundle/release/app-release.aab
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install the Android SDK packages the build uses
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;$BUILD_TOOLS_VERSION" "ndk;27.1.12297006" "cmake;3.22.1"
+      - name: Install dependencies
+        working-directory: mobile
+        run: npm ci
+      - name: Type check and test
+        working-directory: mobile
+        run: |
+          npm run typecheck
+          npm test
+      - name: Read the app version
+        id: app
+        working-directory: mobile
+        run: |
+          npx --no-install expo config --json | node scripts/ci/app-info.mjs >>"$GITHUB_OUTPUT"
+          echo "sha=${GITHUB_SHA::7}" >>"$GITHUB_OUTPUT"
+      - name: Generate the Android project
+        working-directory: mobile
+        run: npx --no-install expo prebuild --platform android --no-install
+      - name: Build the release APK and app bundle (unsigned)
+        id: build
+        working-directory: mobile/android
+        run: ./gradlew :app:assembleRelease :app:bundleRelease -PcompanionUnsignedRelease=true --no-daemon
+      - name: Download bundletool
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/tools/bundletool.jar" \
+            "https://github.com/google/bundletool/releases/download/$BUNDLETOOL_VERSION/bundletool-all-$BUNDLETOOL_VERSION.jar"
+          echo "$BUNDLETOOL_SHA256  $RUNNER_TEMP/tools/bundletool.jar" | sha256sum --check
+      - name: Check the release artifacts against Google Play's rules
+        id: check
+        run: |
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION" BUNDLETOOL_JAR="$RUNNER_TEMP/tools/bundletool.jar" \
+            bash mobile/scripts/ci/android-check.sh "$APK" "$AAB"
+        env:
+          EXPECTED_ID: ${{ env.APP_ID }}
+          EXPECTED_VERSION: ${{ steps.app.outputs.version }}
+          EXPECTED_VERSION_CODE: ${{ steps.app.outputs.android_version_code }}
+          BLOCKED_PERMISSIONS: ${{ steps.app.outputs.blocked_permissions }}
+      - name: Sign the APK with a throwaway key
+        id: package
+        run: |
+          name="companion-mentra-$VERSION-$VERSION_CODE"
+          mkdir -p "$RUNNER_TEMP/out/aab"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION" \
+            bash mobile/scripts/ci/android-sign.sh throwaway "$APK" "$RUNNER_TEMP/out/apk/$name-throwaway-signed.apk"
+          cp "$AAB" "$RUNNER_TEMP/out/aab/$name-unsigned.aab"
+        env:
+          VERSION: ${{ steps.app.outputs.version }}
+          VERSION_CODE: ${{ steps.app.outputs.android_version_code }}
+      - name: Upload the throwaway-signed APK
+        id: apk_upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: companion-mentra-android-apk-throwaway-signed-${{ steps.app.outputs.version }}-${{ steps.app.outputs.android_version_code }}-${{ steps.app.outputs.sha }}-attempt${{ github.run_attempt }}
+          path: ${{ runner.temp }}/out/apk/*.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload the unsigned app bundle
+        id: aab_upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: companion-mentra-android-aab-unsigned-${{ steps.app.outputs.version }}-${{ steps.app.outputs.android_version_code }}-${{ steps.app.outputs.sha }}-attempt${{ github.run_attempt }}
+          path: ${{ runner.temp }}/out/aab/*.aab
+          if-no-files-found: error
+          retention-days: 14
+      - name: Sign the app bundle with the upload key
+        id: sign
+        if: needs.plan.outputs.android_sign == 'true'
+        run: |
+          bash mobile/scripts/ci/android-sign.sh upload-key "$AAB" \
+            "$RUNNER_TEMP/out/signed/companion-mentra-$VERSION-$VERSION_CODE.aab"
+        env:
+          VERSION: ${{ steps.app.outputs.version }}
+          VERSION_CODE: ${{ steps.app.outputs.android_version_code }}
+          ANDROID_KEYSTORE_BASE64: ${{ needs.plan.outputs.android_sign == 'true' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ needs.plan.outputs.android_sign == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          ANDROID_KEY_ALIAS: ${{ needs.plan.outputs.android_sign == 'true' && secrets.ANDROID_KEY_ALIAS || '' }}
+          ANDROID_KEY_PASSWORD: ${{ needs.plan.outputs.android_sign == 'true' && secrets.ANDROID_KEY_PASSWORD || '' }}
+      - name: Upload the signed app bundle
+        id: signed_upload
+        if: steps.sign.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: companion-mentra-android-aab-upload-key-signed-${{ steps.app.outputs.version }}-${{ steps.app.outputs.android_version_code }}-${{ steps.app.outputs.sha }}-attempt${{ github.run_attempt }}
+          path: ${{ runner.temp }}/out/signed/*.aab
+          if-no-files-found: error
+          retention-days: 30
+      - name: Summarise
+        if: always()
+        run: |
+          bash mobile/scripts/ci/summary.sh Android \
+            "Release build (unsigned)" "$BUILD" "" \
+            "Google Play checks" "$CHECK" "" \
+            "Throwaway-signed APK artifact" "$APK_UPLOAD" "" \
+            "Unsigned app bundle artifact" "$AAB_UPLOAD" "" \
+            "App bundle signed with the upload key" "$SIGN" "$SIGN_NOTE" \
+            "Signed app bundle artifact" "$SIGNED_UPLOAD" "$SIGN_NOTE" \
+            "Google Play upload" skipped "this workflow does not upload to Google Play"
+        env:
+          BUILD: ${{ steps.build.outcome }}
+          CHECK: ${{ steps.check.outcome }}
+          APK_UPLOAD: ${{ steps.apk_upload.outcome }}
+          AAB_UPLOAD: ${{ steps.aab_upload.outcome }}
+          SIGN: ${{ steps.sign.outcome }}
+          SIGNED_UPLOAD: ${{ steps.signed_upload.outcome }}
+          SIGN_NOTE: ${{ needs.plan.outputs.android_sign_note }}
