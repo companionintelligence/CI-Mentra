@@ -47,7 +47,9 @@ npx expo run:android                  # needs JDK 17 or newer and the Android SD
 
 Simulators can't scan for Bluetooth devices, so a real connection needs a physical
 phone and supported glasses. See [`mobile/README.md`](mobile/README.md) for
-permissions, signing and the release checklist.
+permissions, signing, the release checklist and the manual
+[**Mobile app** workflow](mobile/README.md#building-in-github-actions) that builds both
+platforms.
 
 ## Runtime
 
@@ -384,11 +386,12 @@ On boot the service applies `src/store/schema.sql` (all `IF NOT EXISTS`) to
 only the repo's compose with its initdb mount. It is fail-open: without a
 database only `/v1/responses` degrades.
 
-**Published image.** `.github/workflows/publish-image.yml` builds `linux/amd64`
-and `linux/arm64` and pushes `ghcr.io/companionintelligence/ci-mentra` on `v*`
-tags (as that version) and on manual dispatch (as `sha-<short>`). The run
-summary prints the `tag@sha256:` reference to pin in the CI-Marketplace
-`ci-mentra` listing, which stays hidden (quarantined) until that image exists.
+**Published image.** `.github/workflows/publish-image.yml` runs when started by
+hand. It builds `linux/amd64` and `linux/arm64` and keeps the image as a workflow
+artifact. With `publish` ticked it also pushes that same image to
+`ghcr.io/companionintelligence/ci-mentra` as `sha-<short>`, and, when run on a
+`v*` tag, also as that version and `latest`. The run summary of a publish prints
+the `tag@sha256:` reference to pin.
 
 ## Ollama over Tailscale
 
