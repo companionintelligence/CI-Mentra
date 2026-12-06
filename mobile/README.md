@@ -89,14 +89,16 @@ npx expo prebuild --platform ios --no-install   # generates ios/ from app.config
 npx expo run:ios                                # builds Debug, starts Metro, opens the Simulator
 ```
 
-To build from the command line instead, for example in CI:
+To build from the command line instead (after `pod install`, which creates the workspace):
 
 ```bash
 cd mobile/ios
-xcodebuild -workspace Companion.xcworkspace -scheme Companion -configuration Debug \
+xcodebuild -workspace CompanionforMentra.xcworkspace -scheme CompanionforMentra -configuration Debug \
   -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
 ```
+
+The [Mobile app workflow](#building-in-github-actions) makes release builds.
 
 A Debug build loads its JavaScript from Metro (`npx expo start`); Expo's build phase skips
 bundling in Debug, and `FORCE_BUNDLING` does not change that. To launch a Debug build without
@@ -104,7 +106,7 @@ Metro, for a quick look in the Simulator, embed a bundle into the built app firs
 
 ```bash
 cd mobile
-APP=ios/build/DerivedData/Build/Products/Debug-iphonesimulator/Companion.app
+APP=ios/build/DerivedData/Build/Products/Debug-iphonesimulator/CompanionforMentra.app
 npx expo export:embed --platform ios --dev false --entry-file index.ts \
   --bundle-output "$APP/main.jsbundle" --assets-dest "$APP"
 xcrun simctl install <simulator-udid> "$APP"
@@ -162,8 +164,9 @@ npm test            # Jest, Node only
 ```
 
 The tests cover the pure helpers in `src/lib`, the brand palette against
-`../public/brand/tokens/tokens.json`, both config plugins, and the app config itself
-(identifiers, permissions, SDK requirements, analytics off). Test files are named `*.spec.ts`
+`../public/brand/tokens/tokens.json`, the config plugins, the app config itself
+(identifiers, permissions, SDK requirements, analytics off, version overrides) and the build
+scripts in `scripts/ci`. The iOS script tests run on macOS only. Test files are named `*.spec.ts`
 so the repository-root Jest config does not pick them up. Nothing in the tests loads React
 Native or the SDK runtime.
 
@@ -229,6 +232,7 @@ mobile/
     components/        small UI kit and tab bar
     theme/             brand palette (light and dark) from the canonical tokens
   plugins/             Expo config plugins (see below)
+  scripts/ci/          build, check and signing scripts of the Mobile app workflow, with tests
   assets/              app icons, splash images and the editable mark source
 ```
 
@@ -240,6 +244,7 @@ mobile/
 | `expo-build-properties` | iOS deployment target 15.1, Android `minSdkVersion` 28, and the SDK's ONNX Runtime `pickFirst` packaging rule. |
 | `plugins/withConnectedDeviceForegroundService.js` | The SDK keeps the glasses link alive in the background with a foreground service. Its manifest declares five service types; this app only holds a Bluetooth link, so the merged manifest keeps `connectedDevice` alone and the other four `FOREGROUND_SERVICE_*` permissions are blocked. Android 14+ and Google Play require each declared type to be justified. |
 | `plugins/withAndroid16KbPageSize.js` | Builds the SDK's `lc3Lib` with 16 KB page alignment, which Google Play requires for apps targeting Android 15+, and limits native builds to 64-bit ABIs (`arm64-v8a`, `x86_64`). |
+| `plugins/withAndroidUnsignedRelease.js` (new) | With `-PcompanionUnsignedRelease=true`, Gradle leaves the release APK and app bundle unsigned, so a separate step can sign them with the upload key. Without the property, release builds keep the template's debug signing. |
 | `plugins/withPodsDeploymentTarget.js` (new) | Xcode 27 refuses iOS targets below 15.0. SwiftProtobuf, SWCompression and BitByteData, which the SDK pulls in, still declare iOS 11, and React Native's post-install raises their library targets but not their resource bundles. This raises every Pods target to the app's deployment target. |
 | `plugins/withSceneLifecycle.js` (new) | Apps built with the iOS 27 SDK must use the UIScene life cycle; without it the app stops at launch on iOS 27 (`EXC_BREAKPOINT` in `_UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption`). Expo SDK 55's template predates this, so the plugin adds a scene manifest and a `SceneDelegate` that creates the window, starts React Native and forwards scene events. Remove it when moving to Expo SDK 56 or later, which ship their own scene delegate. |
 
@@ -250,7 +255,7 @@ its `@mentra/engine` OTA flow are not used.
 
 | | Value |
 | --- | --- |
-| Display name | Companion |
+| Display name | Companion for Mentra |
 | iOS bundle identifier | `com.companionintelligence.mentra` |
 | Android applicationId | `com.companionintelligence.mentra` |
 
@@ -309,31 +314,73 @@ uploaded; the console records how many characters were sent to the display, not 
 
 ## Signing and store builds
 
-Not done. No accounts, certificates, keys or store records exist for this app yet.
+The [Mobile app workflow](#building-in-github-actions) builds, signs and checks release
+artifacts. No certificates or keys are kept in the repository.
 
-**iOS (App Store or TestFlight):**
+**iOS (App Store or TestFlight)** needs:
 
-1. An Apple Developer Program team, and an explicit App ID for
-   `com.companionintelligence.mentra` registered under it (or another identifier through
-   `COMPANION_IOS_BUNDLE_ID`).
-2. A distribution certificate and an App Store provisioning profile, or automatic signing in
-   Xcode, for that App ID.
-3. The App ID's capabilities matching the build: the *Uses Bluetooth LE accessories*
-   background mode. App Review expects a reason for it.
-4. A Release archive (Xcode *Product > Archive* on `ios/Companion.xcworkspace`, or an EAS
-   build), a version and build number bump, then an App Store Connect record with the privacy
-   details (see [Privacy](#privacy), including the SDK update check), export-compliance
-   answers, and a privacy policy URL.
+1. An Apple Developer Program team with an explicit App ID for
+   `com.companionintelligence.mentra`. To sign a device build under a different Apple team, set
+   `COMPANION_IOS_BUNDLE_ID` before prebuild; the workflow always builds
+   `com.companionintelligence.mentra`.
+2. An Apple Distribution certificate and an App Store provisioning profile for that App ID.
+3. A reason for App Review for the *Uses Bluetooth LE accessories* background mode.
+4. An App Store Connect record with the privacy details (see [Privacy](#privacy), including the
+   SDK update check), export-compliance answers, the age rating and a privacy policy URL.
 
-**Android (Google Play):**
+By hand, make a Release archive in Xcode (*Product > Archive* on
+`ios/CompanionforMentra.xcworkspace`).
 
-1. An upload key in a keystore kept outside the repository, and a release `signingConfig`
-   that reads it from the environment. The generated project signs release builds with the
-   debug key, which Play rejects.
-2. `versionCode` and `version` bumps in `app.config.ts` for each upload.
+**Android (Google Play)** needs:
+
+1. An upload key in a keystore kept outside the repository. A local release build is signed with
+   the debug key from the Expo template, which Play rejects; build with
+   `-PcompanionUnsignedRelease=true` and sign the bundle with the upload key.
+2. A higher `versionCode` for each upload (the workflow's `build_number`).
 3. A Play Console app with Play App Signing, the Data safety form, the foreground-service
    declaration for `connectedDevice` (Play asks for a short demonstration video), and the
    location-permission explanation.
+
+## Building in GitHub Actions
+
+The **Mobile app** workflow (`.github/workflows/mobile.yml`) runs only when started by hand
+(*Actions > Mobile app > Run workflow*). With the default inputs it needs no secrets.
+
+| Input | Default | Effect |
+| --- | --- | --- |
+| `platform` | `both` | `ios`, `android` or `both` |
+| `sign` | off | Sign for the stores. A platform is signed only when all of its secrets are set; otherwise the run says which are missing. |
+| `testflight` | off | Also upload the signed iOS build to TestFlight. Needs `sign`, `build_number` and the App Store Connect API key. |
+| `version` | from `app.config.ts` | App version, such as `0.2.0` |
+| `build_number` | from `app.config.ts` | iOS build number and Android `versionCode` |
+| `xcode` | `26.6` | Xcode for iOS. `27.1` and `27.2` run on the `xcode-27` runner. From April 2027 App Store uploads need the iOS 27 SDK. |
+
+Artifacts, named with the version, build number, commit and run attempt:
+
+- **iOS:** the unsigned Simulator app (arm64, for Apple silicon Macs), the unsigned device
+  archive (with its dSYMs) and, when signing, the App Store IPA with `SHA256SUMS`.
+- **Android:** an APK signed with a throwaway key made for the run, for test devices (uninstall
+  the app before installing the APK of another run), the unsigned app bundle and, when signing,
+  the app bundle signed with the upload key. Nothing is uploaded to Google Play.
+
+A run fails if the iOS app has an unexpected bundle id or version, was built with an SDK older
+than iOS 26, supports iOS below 15, or lacks a launch screen, the scene manifest or a privacy
+manifest. It also fails if the Android build targets below API 36, lacks 16 KB page support
+(`zipalign -P 16`, ELF segment alignment and the bundle's page alignment setting) or still
+requests a permission that `app.config.ts` removes.
+
+Secrets (repository or organisation secrets; encode files with `base64 -i <file>`):
+
+| Secret | Contents |
+| --- | --- |
+| `IOS_DIST_CERT_P12_BASE64`, `IOS_DIST_CERT_PASSWORD` | Apple Distribution certificate with its private key, as a password-protected `.p12` |
+| `IOS_PROVISIONING_PROFILE_BASE64` | App Store provisioning profile for `com.companionintelligence.mentra` |
+| `APPLE_TEAM_ID` | The Apple team id |
+| `APPSTORE_KEY_ID`, `APPSTORE_ISSUER_ID`, `APPSTORE_PRIVATE_KEY` | App Store Connect API key for the TestFlight upload; the private key is the text of the `.p8` file |
+| `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Google Play upload keystore |
+
+Only the signing and upload steps receive these secrets, and the names of the signing identity,
+the certificate holder and the provisioning profile are masked in the logs.
 
 ## Release checklist
 
@@ -346,7 +393,7 @@ Mapped to the Mentra Bluetooth SDK production checklist.
 | Native builds configured for the shipped stack | Done: Expo prebuild for iOS and Android |
 | iOS deployment target 15.1 or newer | Done: 15.1 |
 | Android min SDK 28 or newer | Done: 28 |
-| Android builds use Java 17 | Done for local builds (`JAVA_HOME`); no CI build yet |
+| Android builds use Java 17 | Local builds set `JAVA_HOME`; the Mobile app workflow uses JDK 17 |
 | ONNX Runtime `pickFirst` packaging rule | Done |
 | Bluetooth permission copy is specific and user-friendly | Done |
 | Microphone, camera, local network, notification and location requested only when needed | Done: only Bluetooth, and location on Android at scan/connect time |

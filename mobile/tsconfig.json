@@ -6,6 +6,6 @@
     "noImplicitOverride": true,
     "types": ["jest"]
   },
-  "include": ["index.ts", "app.config.ts", "app.config.spec.ts", "src/**/*.ts", "src/**/*.tsx", "plugins/**/*.ts"],
+  "include": ["index.ts", "app.config.ts", "app.config.spec.ts", "src/**/*.ts", "src/**/*.tsx", "plugins/**/*.ts", "scripts/**/*.ts"],
   "exclude": ["node_modules", "ios", "android", "dist"]
 }

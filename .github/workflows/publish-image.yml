@@ -1,47 +1,65 @@
 name: Publish image
 
-# Builds the CI-Mentra container and pushes it to GHCR as
-# ghcr.io/companionintelligence/ci-mentra — the image the CI-Marketplace
-# `ci-mentra` listing installs. Release tags (v*) publish that version;
-# a manual dispatch publishes the current commit as sha-<short>.
+# Builds the CI-Mentra server container for linux/amd64 and linux/arm64 and keeps it as a workflow
+# artifact (an OCI archive). With `publish` ticked, that same archive is then pushed to GHCR as
+# ghcr.io/companionintelligence/ci-mentra, tagged sha-<short> for the commit, and on a v* tag also
+# with the version (and latest). Without it nothing is pushed.
 # >>> ci-local:gated original triggers below, restore with `ci-local restore`
 # on:
 #   push:
 #     tags: ['v*']
 #   workflow_dispatch:
+#     inputs:
+#       publish:
+#         description: Push the built image to GHCR (off only builds it)
+#         type: boolean
+#         default: false
 # <<< ci-local:gated
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Push the built image to GHCR (off only builds it)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: publish-image-${{ github.ref }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
 env:
   IMAGE: ghcr.io/companionintelligence/ci-mentra
 
 jobs:
-  image:
+  build:
+    name: Build the image
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      artifact: ${{ steps.name.outputs.artifact }}
+      digest: ${{ steps.build.outputs.digest }}
+      tags: ${{ steps.meta.outputs.tags }}
+      version: ${{ steps.meta.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
-      - name: Test before publishing
+      - name: Test before building
+        id: test
         run: npm ci && npm run build && npx jest
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
         uses: docker/metadata-action@v5
         with:
@@ -52,20 +70,106 @@ jobs:
           labels: |
             org.opencontainers.image.title=CI-Mentra
             org.opencontainers.image.description=Companion Intelligence server for Mentra smart glasses
-      - id: build
+      - name: Build linux/amd64 and linux/arm64 into an OCI archive
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          outputs: type=oci,dest=${{ runner.temp }}/ci-mentra-image.tar
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Digest for the marketplace listing
+      - name: Check the archive
+        id: check
+        run: bash scripts/image-archive.sh check "$RUNNER_TEMP/ci-mentra-image.tar"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          PLATFORMS: linux/amd64 linux/arm64
+      - name: Name the archive
+        id: name
+        run: echo "artifact=ci-mentra-image-oci-${GITHUB_SHA::7}-attempt${GITHUB_RUN_ATTEMPT}" >>"$GITHUB_OUTPUT"
+      - name: Keep the image as an artifact
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.artifact }}
+          path: ${{ runner.temp }}/ci-mentra-image.tar
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - name: Summarise
+        if: always()
         run: |
-          echo "### Published" >> "$GITHUB_STEP_SUMMARY"
-          echo "Pin in CI-Marketplace apps/ci-mentra/docker-compose.json:" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          echo "${{ env.IMAGE }}:${{ steps.meta.outputs.version }}@${{ steps.build.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Image build"
+            echo
+            echo "- Tests and TypeScript build: ${TEST:-not run}"
+            echo "- Build of linux/amd64 and linux/arm64: ${BUILD:-not run}"
+            echo "- Archive check: ${CHECK:-not run}"
+            echo "- Archive artifact: ${UPLOAD:-not run} ${ARTIFACT}"
+            echo "- Digest: ${DIGEST:-none}"
+            if [ "$PUBLISH" != true ]; then
+              echo "- Published: no, \`publish\` was not ticked"
+            elif [ "$TEST" = success ] && [ "$BUILD" = success ] && [ "$CHECK" = success ] && [ "$UPLOAD" = success ]; then
+              echo "- Published: see the Publish to GHCR job"
+            else
+              echo "- Published: no, the build job did not succeed"
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
+        env:
+          TEST: ${{ steps.test.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          CHECK: ${{ steps.check.outcome }}
+          UPLOAD: ${{ steps.upload.outcome }}
+          ARTIFACT: ${{ steps.name.outputs.artifact }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          PUBLISH: ${{ inputs.publish }}
+
+  publish:
+    name: Publish to GHCR
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # The artifact name carries the attempt that built it, so a re-run cannot pick an older one.
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: ${{ runner.temp }}/image
+      - name: Push the built image unchanged
+        id: push
+        run: bash scripts/image-archive.sh publish "$RUNNER_TEMP/image/ci-mentra-image.tar"
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          TAGS: ${{ needs.build.outputs.tags }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Digest to pin
+        if: always()
+        run: |
+          {
+            if [ "$PUSH" = success ]; then
+              echo "### Published"
+              echo
+              echo "Pin this where the image is deployed:"
+              echo '```'
+              echo "$IMAGE:$VERSION@$DIGEST"
+              echo '```'
+            else
+              echo "### The push did not finish"
+              echo
+              echo "Tags listed above, if any, are already on GHCR. Check them there before running again."
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
+        env:
+          PUSH: ${{ steps.push.outcome }}
+          VERSION: ${{ needs.build.outputs.version }}
+          DIGEST: ${{ needs.build.outputs.digest }}
