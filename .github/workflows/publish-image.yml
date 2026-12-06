@@ -56,6 +56,7 @@ jobs:
           node-version: 22
           cache: npm
       - name: Test before building
+        id: test
         run: npm ci && npm run build && npx jest
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
@@ -103,17 +104,21 @@ jobs:
           {
             echo "### Image build"
             echo
-            echo "- Tests and build of linux/amd64 and linux/arm64: ${BUILD:-not run}"
+            echo "- Tests and TypeScript build: ${TEST:-not run}"
+            echo "- Build of linux/amd64 and linux/arm64: ${BUILD:-not run}"
             echo "- Archive check: ${CHECK:-not run}"
             echo "- Archive artifact: ${UPLOAD:-not run} ${ARTIFACT}"
             echo "- Digest: ${DIGEST:-none}"
             if [ "$PUBLISH" != true ]; then
               echo "- Published: no, \`publish\` was not ticked"
-            else
+            elif [ "$TEST" = success ] && [ "$BUILD" = success ] && [ "$CHECK" = success ] && [ "$UPLOAD" = success ]; then
               echo "- Published: see the Publish to GHCR job"
+            else
+              echo "- Published: no, the build job did not succeed"
             fi
           } >>"$GITHUB_STEP_SUMMARY"
         env:
+          TEST: ${{ steps.test.outcome }}
           BUILD: ${{ steps.build.outcome }}
           CHECK: ${{ steps.check.outcome }}
           UPLOAD: ${{ steps.upload.outcome }}
@@ -159,7 +164,9 @@ jobs:
               echo "$IMAGE:$VERSION@$DIGEST"
               echo '```'
             else
-              echo "### Not published: the push did not succeed"
+              echo "### The push did not finish"
+              echo
+              echo "Tags listed above, if any, are already on GHCR. Check them there before running again."
             fi
           } >>"$GITHUB_STEP_SUMMARY"
         env:

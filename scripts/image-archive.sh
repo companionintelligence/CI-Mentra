@@ -8,9 +8,16 @@
 #   image-archive.sh publish <archive>
 #       Pushes that index unchanged to each tag in TAGS (one image reference per line) and checks
 #       that the registry serves DIGEST for each. Needs GHCR_USER, GHCR_TOKEN and RUNNER_TEMP.
+#       Each tag is added to the job summary (GITHUB_STEP_SUMMARY) as soon as it is pushed, so a
+#       later failure cannot hide a tag that is already on the registry.
 #
 # Both need DIGEST (sha256:...). Uses tar, jq, shasum and, to publish, skopeo.
 set -euo pipefail
+
+# The registry token is read once and taken out of the environment before any other tool starts, so
+# tar, jq and shasum never see it. Only `skopeo login` is given it, on standard input.
+token="${GHCR_TOKEN:-}"
+unset GHCR_TOKEN
 
 mode="${1:-}"
 archive="${2:-}"
@@ -52,11 +59,10 @@ if [ "$mode" = check ]; then
   exit 0
 fi
 
-for name in TAGS GHCR_USER GHCR_TOKEN RUNNER_TEMP; do
+for name in TAGS GHCR_USER RUNNER_TEMP; do
   [ -n "${!name:-}" ] || fail "$name is not set"
 done
-token="$GHCR_TOKEN"
-unset GHCR_TOKEN
+[ -n "$token" ] || fail "GHCR_TOKEN is not set"
 
 work="$(mktemp -d "$RUNNER_TEMP/ghcr.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
@@ -64,6 +70,7 @@ auth="$work/auth.json"
 printf '%s' "$token" | skopeo login --authfile "$auth" --username "$GHCR_USER" --password-stdin ghcr.io
 unset token
 
+summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
 published=0
 while IFS= read -r reference; do
   [ -n "$reference" ] || continue
@@ -72,9 +79,12 @@ while IFS= read -r reference; do
     *) fail "$reference is not on ghcr.io" ;;
   esac
   skopeo copy --all --preserve-digests --authfile "$auth" "oci-archive:$archive" "docker://$reference"
+  # From here on the tag is on the registry, whatever fails next, so the summary says so now.
+  [ "$published" -gt 0 ] || printf '### Tags pushed to GHCR\n\n' >>"$summary"
+  echo "- \`$reference\`" >>"$summary"
+  published=$((published + 1))
   served="sha256:$(skopeo inspect --raw --authfile "$auth" "docker://$reference" | shasum -a 256 | cut -d' ' -f1)"
   [ "$served" = "$DIGEST" ] || fail "$reference serves $served instead of $DIGEST"
   echo "Pushed $reference ($DIGEST)."
-  published=$((published + 1))
 done <<<"$TAGS"
 [ "$published" -gt 0 ] || fail "there are no tags to push"
