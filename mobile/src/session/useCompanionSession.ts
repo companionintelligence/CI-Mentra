@@ -376,10 +376,11 @@ export function useCompanionSession(): CompanionSession {
     displaySender.cancel();
     await runAction('Forget glasses', () =>
       userInitiatedDrop(async () => {
-        // Drops the link and the SDK's record of the glasses, then clears the SDK default
-        // device and the app's saved record: the visible forget path the SDK notes ask for.
-        await BluetoothSdk.forget();
-        await mentra.clearDefaultDevice();
+        // SDK 3.4's unpair() replaces forget() plus clearDefaultDevice(): it drops the link, the
+        // SDK's record of the glasses and its default device and, on Mentra Live, removes the
+        // phone's Bluetooth bond, so the next pairing starts from pairing mode. The hook then
+        // clears the app's saved record.
+        await mentra.unpair();
         setTargetModel(null);
       }),
     );
