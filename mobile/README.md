@@ -89,6 +89,14 @@ npx expo prebuild --platform ios --no-install   # generates ios/ from app.config
 npx expo run:ios                                # builds Debug, starts Metro, opens the Simulator
 ```
 
+If `pod install` fails because `download.onnxruntime.ai` serves a certificate
+for another host ([upstream issue](https://github.com/microsoft/onnxruntime/issues/34408)),
+run `python3 scripts/ci/onnxruntime-pod-fallback.py ios/Podfile` from `mobile/`,
+then retry `(cd ios && pod install)`. The script downloads Microsoft's
+ONNX Runtime 1.18.0 NuGet package, verifies its pinned SHA-512, and creates a
+local pod under the ignored `ios/vendor/` folder. The unsigned iOS workflow
+does this only after the specific certificate error.
+
 To build from the command line instead (after `pod install`, which creates the workspace):
 
 ```bash

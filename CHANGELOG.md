@@ -20,6 +20,9 @@ Companion Memory integration.
   The appliance derives its browser OIDC issuer and JWKS endpoint from the
   paired bare `PORTAL_OIDC_ISSUER` when explicit values are unset.
 - Report server version `1.1.0` from `/health`.
+- If ONNX Runtime's CocoaPods download host has a certificate mismatch,
+  the iOS build uses the same version of Microsoft's NuGet package with a
+  pinned SHA-512 to construct a local pod.
 
 The native phone app is distributed and versioned separately. This release
 does not include a signed phone app or verification on physical glasses.
