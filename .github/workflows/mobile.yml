@@ -146,7 +146,7 @@ jobs:
           npx --no-install expo prebuild --platform ios --no-install
           cd ios || exit 1
           if ! pod install 2>&1 | tee "$RUNNER_TEMP/mentra-pod-install.log"; then
-            if rg -Fq "no alternative certificate subject name matches target host name 'download.onnxruntime.ai'" "$RUNNER_TEMP/mentra-pod-install.log"; then
+            if grep -Fq "no alternative certificate subject name matches target host name 'download.onnxruntime.ai'" "$RUNNER_TEMP/mentra-pod-install.log"; then
               python3 ../scripts/ci/onnxruntime-pod-fallback.py Podfile
               pod install
             else
