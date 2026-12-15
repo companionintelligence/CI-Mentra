@@ -26,7 +26,7 @@ jest.mock('expo-auth-session', () => ({
 import { currentAccessToken, signIn, signOut } from './auth';
 
 const SESSION_KEY = 'companion.portal.session.v2';
-const DEFAULT_ISSUER = 'https://hub.companionintelligence.com';
+const DEFAULT_ISSUER = 'https://hub.ci.computer';
 const OTHER_ISSUER = 'https://hub.example.test';
 
 beforeEach(async () => {

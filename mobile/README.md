@@ -176,7 +176,7 @@ Signing in and sending glasses data is optional, and nothing is sent until you t
 
 1. **CI-Portal sign-in.** In the Companion panel, set **Portal** to the bare Hub issuer that owns
    the appliance (for example `https://hub.example.com`). The default is
-   `https://hub.companionintelligence.com`. The app signs in with Authorization Code + PKCE as
+   `https://hub.ci.computer`. The app signs in with Authorization Code + PKCE as
    public client `ci-mentra`; discovery is under `/api/auth` while JWT `iss` is the bare origin.
    The redirect is `companion://oidc/callback`. Tokens are kept in the device keystore and are
    accepted only for the Portal that issued them. Changing Portal signs out.

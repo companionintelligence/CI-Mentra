@@ -45,3 +45,10 @@ it('migrates version 2 captures to the original fixed Portal issuer only', () =>
   expect(parseQueueStore({ version: 2, queues: [{ scope: legacyScope, records: [record] }] }))
     .toEqual([{ scope, records: [record] }]);
 });
+
+it('never relabels old captures with the new default Portal issuer', () => {
+  const { portalIssuer: _oldIssuer, ...legacyScope } = scope;
+  const [saved] = parseQueueStore({ version: 2, queues: [{ scope: legacyScope, records: [record] }] });
+  expect(saved.scope.portalIssuer).toBe('https://hub.companionintelligence.com');
+  expect(saved.scope.portalIssuer).not.toBe('https://hub.ci.computer');
+});

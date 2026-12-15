@@ -75,8 +75,8 @@ describe('config', () => {
 
     expect(config.auth.portal.enabled).toBe(false);
     // iss is the bare origin (no /api/auth suffix) — see live discovery doc.
-    expect(config.auth.portal.issuer).toBe('https://hub.companionintelligence.com');
-    expect(config.auth.portal.jwksUri).toBe('https://hub.companionintelligence.com/api/auth/jwks');
+    expect(config.auth.portal.issuer).toBe('https://hub.ci.computer');
+    expect(config.auth.portal.jwksUri).toBe('https://hub.ci.computer/api/auth/jwks');
     expect(config.auth.portal.audience).toEqual(['ci-mentra', 'ci-server', 'ci-hub']);
     expect(config.hub.appSlug).toBe('ci-mentra');
     expect(config.hub.url).toBe('http://ci-hub:5002');
@@ -134,7 +134,7 @@ describe('config', () => {
 
     expect(config.auth.oidc.enabled).toBe(false);
     // Discovery base URL includes /api/auth (discovery appends /.well-known/...).
-    expect(config.auth.oidc.issuer).toBe('https://hub.companionintelligence.com/api/auth');
+    expect(config.auth.oidc.issuer).toBe('https://hub.ci.computer/api/auth');
     expect(config.auth.oidc.clientId).toBe('ci-mentra');
     expect(config.auth.oidc.scopes).toBe('openid profile email offline_access');
   });

@@ -29,7 +29,7 @@ function isTruthy(rawValue: string | undefined): boolean {
 const DEFAULT_PORTAL_AUDIENCE = 'ci-mentra';
 const portalIssuer = normalizeBaseUrl(
   process.env.PORTAL_OIDC_ISSUER,
-  'https://hub.companionintelligence.com',
+  'https://hub.ci.computer',
 );
 
 /**

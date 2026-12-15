@@ -110,7 +110,7 @@ JWKS with `iss`/`aud`/`exp` checks (mirrors CI-Server's `PortalTokenService`).
 | Var | Meaning | Default |
 |-----|---------|---------|
 | `PORTAL_OIDC_ENABLED` | Accept Portal OIDC bearer tokens | `false` |
-| `PORTAL_OIDC_ISSUER` | Expected `iss` — the **bare origin**, no `/api/auth` | `https://hub.companionintelligence.com` |
+| `PORTAL_OIDC_ISSUER` | Expected `iss` — the **bare origin**, no `/api/auth` | `https://hub.ci.computer` |
 | `PORTAL_OIDC_JWKS_URI` | Portal JWKS endpoint | `<PORTAL_OIDC_ISSUER>/api/auth/jwks` |
 | `PORTAL_OIDC_AUDIENCE` | Comma-separated allowlist of accepted `aud` (client ids) | `ci-mentra` |
 
