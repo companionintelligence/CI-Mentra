@@ -9,6 +9,8 @@
 
 <p align="center"><a href="https://mentra.ci.computer">Website</a> · <a href="#mobile-app-ios-and-android">Get started</a> · <a href="https://docs.ci.computer/docs/reference/open-source-systems">Systems map</a> · <a href="https://docs.ci.computer/docs/apps-available/first-party-apps/mentra-live">Documentation</a></p>
 
+Release changes and deployment notes: [CHANGELOG.md](CHANGELOG.md).
+
 <p align="center">
   <a href="mobile/README.md"><img src="https://img.shields.io/badge/Set%20up%20phone%20app-Set%20up%20phone%20app-0a6358?style=for-the-badge&logo=android&logoColor=white" alt="Set up phone app" height="30"></a>
 </p>
