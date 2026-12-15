@@ -10,6 +10,7 @@ export function CompanionPanel({ companion }: { companion: CompanionController }
   const palette = usePalette();
   const [expanded, setExpanded] = useState(false);
   const [addressDraft, setAddressDraft] = useState<string | null>(null);
+  const [portalDraft, setPortalDraft] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
 
   const { settings, account } = companion;
@@ -69,6 +70,28 @@ export function CompanionPanel({ companion }: { companion: CompanionController }
           </Card>
 
           <Card title="Account">
+            <InfoRow label="Portal" value={settings.portalIssuer} last />
+            <TextInput
+              value={portalDraft ?? settings.portalIssuer}
+              onChangeText={setPortalDraft}
+              placeholder="https://hub.example.com"
+              placeholderTextColor={palette.mutedForeground}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              accessibilityLabel="Portal address"
+              style={inputStyle}
+            />
+            <Button
+              label="Save Portal"
+              variant="secondary"
+              disabled={companion.busy !== null}
+              onPress={() => {
+                void companion.savePortalIssuer(portalDraft ?? settings.portalIssuer);
+                setPortalDraft(null);
+              }}
+            />
+            <Hint>Use the Hub that owns this appliance. Changing Portal signs out and keeps pending records with their original account and Hub.</Hint>
             {signedIn ? (
               <>
                 <InfoRow label="Signed in as" value={account.user?.email ?? account.user?.name ?? 'Owner'} />

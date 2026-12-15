@@ -3,6 +3,7 @@ import { File, Paths } from 'expo-file-system';
 
 import type { CaptureRecord, CaptureKind } from './records';
 import { isQueueScope, QUEUE_LIMIT, type SavedQueue } from './queue';
+import { DEFAULT_PORTAL_ISSUER } from './config';
 import type { CompanionSettings } from './settings';
 
 const SETTINGS_FILE = 'companion-settings.json';
@@ -60,13 +61,18 @@ export async function saveSettings(settings: CompanionSettings): Promise<void> {
 export function parseQueueStore(raw: unknown): SavedQueue[] {
   if (!raw || typeof raw !== 'object') return [];
   const store = raw as { version?: unknown; queues?: unknown };
-  if (store.version !== 2 || !Array.isArray(store.queues)) return [];
+  if ((store.version !== 2 && store.version !== 3) || !Array.isArray(store.queues)) return [];
   return store.queues.flatMap((entry: unknown): SavedQueue[] => {
     if (!entry || typeof entry !== 'object') return [];
     const value = entry as { scope?: unknown; records?: unknown };
-    if (!isQueueScope(value.scope) || !Array.isArray(value.records)) return [];
+    // Version 2 was written only by the fixed public Portal build, so its
+    // otherwise unlabelled issuer can be safely migrated to that issuer.
+    const scope = store.version === 2 && value.scope && typeof value.scope === 'object'
+      ? { ...value.scope, portalIssuer: DEFAULT_PORTAL_ISSUER }
+      : value.scope;
+    if (!isQueueScope(scope) || !Array.isArray(value.records)) return [];
     const records = value.records.filter(isRecord).slice(-QUEUE_LIMIT);
-    return records.length ? [{ scope: value.scope, records }] : [];
+    return records.length ? [{ scope, records }] : [];
   });
 }
 
@@ -79,5 +85,5 @@ export async function loadQueueStore(): Promise<{ saved: SavedQueue[]; legacyPen
 }
 
 export async function saveQueueStore(saved: readonly SavedQueue[]): Promise<void> {
-  writeJson(QUEUES_FILE, { version: 2, queues: saved });
+  writeJson(QUEUES_FILE, { version: 3, queues: saved });
 }

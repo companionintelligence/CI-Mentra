@@ -1,4 +1,4 @@
-import { normalizeApplianceUrl } from './config';
+import { normalizeApplianceUrl, normalizePortalIssuer, portalDiscoveryIssuer } from './config';
 
 describe('normalizeApplianceUrl', () => {
   it('gives a bare host https', () => {
@@ -28,4 +28,11 @@ describe('normalizeApplianceUrl', () => {
   it('refuses text that is not an address', () => {
     expect(normalizeApplianceUrl('not an address')).toBeNull();
   });
+});
+
+it('derives Portal discovery from a saved bare issuer', () => {
+  expect(normalizePortalIssuer('https://self-hosted.example.test/api/auth'))
+    .toBe('https://self-hosted.example.test');
+  expect(portalDiscoveryIssuer('https://self-hosted.example.test'))
+    .toBe('https://self-hosted.example.test/api/auth');
 });

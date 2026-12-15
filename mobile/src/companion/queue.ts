@@ -3,8 +3,9 @@ import type { CaptureRecord } from './records';
 /** Most records kept while the appliance cannot be reached. Oldest go first. */
 export const QUEUE_LIMIT = 2000;
 
-/** A pending capture belongs to one Portal subject on one appliance origin. */
+/** A pending capture belongs to one Portal issuer/subject and appliance origin. */
 export interface QueueScope {
+  portalIssuer: string;
   applianceUrl: string;
   subject: string;
 }
@@ -15,13 +16,14 @@ export interface SavedQueue {
 }
 
 function scopeKey(scope: QueueScope): string {
-  return JSON.stringify([scope.applianceUrl, scope.subject]);
+  return JSON.stringify([scope.portalIssuer, scope.applianceUrl, scope.subject]);
 }
 
 export function isQueueScope(value: unknown): value is QueueScope {
   if (!value || typeof value !== 'object') return false;
   const scope = value as Partial<QueueScope>;
-  return typeof scope.applianceUrl === 'string' && scope.applianceUrl.length > 0 &&
+  return typeof scope.portalIssuer === 'string' && scope.portalIssuer.length > 0 &&
+    typeof scope.applianceUrl === 'string' && scope.applianceUrl.length > 0 &&
     typeof scope.subject === 'string' && scope.subject.length > 0;
 }
 

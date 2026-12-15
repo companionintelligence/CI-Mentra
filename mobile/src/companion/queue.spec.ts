@@ -69,9 +69,10 @@ describe('CaptureQueue', () => {
 });
 
 describe('ScopedCaptureQueues', () => {
-  const wearer = { applianceUrl: 'https://mentra.example.ts.net', subject: 'wearer-1' };
+  const wearer = { portalIssuer: 'https://hub.companionintelligence.com', applianceUrl: 'https://mentra.example.ts.net', subject: 'wearer-1' };
   const otherAccount = { ...wearer, subject: 'wearer-2' };
-  const otherAppliance = { applianceUrl: 'https://other.example.ts.net', subject: wearer.subject };
+  const otherAppliance = { ...wearer, applianceUrl: 'https://other.example.ts.net' };
+  const otherPortal = { ...wearer, portalIssuer: 'https://hub.example.test' };
 
   it('keeps pending records with the same account and appliance across sign-out', () => {
     const queues = new ScopedCaptureQueues();
@@ -89,6 +90,7 @@ describe('ScopedCaptureQueues', () => {
     expect(queues.activate(otherAccount).peek(10)).toEqual([]);
     queues.activeQueue?.add([record(2)]);
     expect(queues.activate(otherAppliance).peek(10)).toEqual([]);
+    expect(queues.activate(otherPortal).peek(10)).toEqual([]);
     expect(queues.activate(wearer).peek(10)).toEqual([record(1)]);
     expect(queues.activate(otherAccount).peek(10)).toEqual([record(2)]);
   });

@@ -174,10 +174,12 @@ Native or the SDK runtime.
 
 Signing in and sending glasses data is optional, and nothing is sent until you turn it on.
 
-1. **CI-Portal sign-in.** The app signs in with CI-Portal (Authorization Code with PKCE) as the
-   public client `ci-mentra`. That is the same identity provider as Companion Memory and the other
-   Companion apps. The redirect is `companion://oidc/callback`. The tokens are kept in the device
-   keystore.
+1. **CI-Portal sign-in.** In the Companion panel, set **Portal** to the bare Hub issuer that owns
+   the appliance (for example `https://hub.example.com`). The default is
+   `https://hub.companionintelligence.com`. The app signs in with Authorization Code + PKCE as
+   public client `ci-mentra`; discovery is under `/api/auth` while JWT `iss` is the bare origin.
+   The redirect is `companion://oidc/callback`. Tokens are kept in the device keystore and are
+   accepted only for the Portal that issued them. Changing Portal signs out.
 2. **Your appliance.** Enter its https address in the Companion panel. The appliance is the CI-Mentra
    server in this repository. It holds the agent (through the Hub) and Companion Memory, and it accepts
    the CI-Portal access token only from its owner (`MENTRA_ALLOWED_USERS`).
@@ -212,8 +214,11 @@ Known limits of this version:
   its own permission and config plugin.
 - Photos stay on the appliance, with no gallery or viewer yet.
 - Records waiting to be sent are plain JSON in the app's documents folder, labelled by Portal
-  account and appliance address. Signing out hides them; signing back into the same account and
-  appliance resumes them. Records from the older unlabelled queue are never sent automatically.
+  issuer, account and appliance address. Signing out hides them; signing back into the same issuer,
+  account and appliance resumes them. Records from the older unlabelled queue are never sent
+  automatically. The previous version's labelled queues are assigned to the old fixed Portal issuer.
+- Upgrading from a build that stored tokens without an issuer requires signing in again; old tokens
+  are never reused for a different Hub.
 - The Companion Memory app uses the same `companion://` scheme. Check on a phone with both installed
   that the sign-in returns to this app.
 

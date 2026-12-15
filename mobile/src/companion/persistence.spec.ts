@@ -15,7 +15,7 @@ import { loadQueueStore, parseQueueStore, saveQueueStore } from './persistence';
 import type { CaptureRecord } from './records';
 
 const record: CaptureRecord = { id: 'capture-1', kind: 'speech', at: '2026-12-14T12:00:00.000Z', text: 'Private words' };
-const scope = { applianceUrl: 'https://mentra.example.ts.net', subject: 'wearer-1' };
+const scope = { portalIssuer: 'https://hub.companionintelligence.com', applianceUrl: 'https://mentra.example.ts.net', subject: 'wearer-1' };
 
 beforeEach(() => mockFiles.clear());
 
@@ -29,13 +29,19 @@ it('stores and restores records with their account and appliance identity', asyn
   await saveQueueStore([{ scope, records: [record] }]);
 
   expect(await loadQueueStore()).toEqual({ saved: [{ scope, records: [record] }], legacyPendingCount: 0 });
-  expect(mockFiles.get('companion-capture-queues-v2.json')).toContain('"version":2');
+  expect(mockFiles.get('companion-capture-queues-v2.json')).toContain('"version":3');
 });
 
 it('rejects unversioned and malformed queue entries', () => {
   expect(parseQueueStore([record])).toEqual([]);
-  expect(parseQueueStore({ version: 2, queues: [
+  expect(parseQueueStore({ version: 3, queues: [
     { scope: { applianceUrl: '', subject: 'someone' }, records: [record] },
     { scope, records: [{ ...record, kind: 'unknown' }, record] },
   ] })).toEqual([{ scope, records: [record] }]);
+});
+
+it('migrates version 2 captures to the original fixed Portal issuer only', () => {
+  const { portalIssuer: _oldIssuer, ...legacyScope } = scope;
+  expect(parseQueueStore({ version: 2, queues: [{ scope: legacyScope, records: [record] }] }))
+    .toEqual([{ scope, records: [record] }]);
 });

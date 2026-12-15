@@ -5,8 +5,13 @@
  * and Companion Memory.
  */
 
-/** The Portal issuer's discovery base. Its tokens carry the bare origin as `iss`. */
-export const PORTAL_DISCOVERY_ISSUER = 'https://hub.companionintelligence.com/api/auth';
+/** Default bare Portal issuer. Self-hosted Hubs can use their own issuer. */
+export const DEFAULT_PORTAL_ISSUER = 'https://hub.companionintelligence.com';
+
+/** Portal discovery lives under /api/auth, while token `iss` is the bare origin. */
+export function portalDiscoveryIssuer(issuer: string): string {
+  return `${issuer}/api/auth`;
+}
 
 /**
  * This app's registered public PKCE client. CI-Portal must list it in PUBLIC_CLIENTS
@@ -55,3 +60,6 @@ export function normalizeApplianceUrl(input: string): string | null {
   }
   return null;
 }
+
+/** A Portal issuer follows the same origin and transport rules as an appliance. */
+export const normalizePortalIssuer = normalizeApplianceUrl;
