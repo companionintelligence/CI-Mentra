@@ -58,7 +58,7 @@ async function saveTokens(tokens: StoredTokens): Promise<void> {
   ]);
 }
 
-/** Forgets the tokens on this phone. Glasses data already queued stays queued. */
+/** Forgets tokens. The companion controller separately deactivates the owner's queue. */
 export async function signOut(): Promise<void> {
   await Promise.all(
     [KEY_ACCESS, KEY_REFRESH, KEY_EXPIRES].map((key) => SecureStore.deleteItemAsync(key, STORE_OPTIONS)),

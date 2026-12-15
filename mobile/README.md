@@ -1,7 +1,7 @@
 # Companion for Mentra Live (mobile app)
 
 A phone companion app for **Mentra Live** smart glasses, for iOS and Android. It talks to
-the glasses directly over Bluetooth Low Energy through the **Mentra Bluetooth SDK 3.3.0**
+the glasses directly over Bluetooth Low Energy through the **Mentra Bluetooth SDK 3.4.1**
 (`@mentra/bluetooth-sdk`), the supported path for phone apps since MentraOS 3.0.
 
 It does not use the old cloud SDK `@mentra/sdk`, which the root server no longer depends on.
@@ -44,12 +44,12 @@ These are left out on purpose. The app has no placeholder UI for them.
   background follows dark mode
 - Android 13+ notification permission, so the foreground-service notification is visible
 - An Expo SDK upgrade: this app pins Expo SDK 55, the version Mentra's starter kit uses with
-  Bluetooth SDK 3.3.0. Expo SDK 58 is current.
+  Bluetooth SDK 3.4.1. Expo SDK 58 is current.
 
 ## Requirements
 
 - **Hardware for real testing:** a physical iPhone or Android phone, and Mentra Live glasses
-  on firmware from the same release as the SDK (3.3.0). Simulators and emulators cannot scan
+  on firmware compatible with the SDK (3.4.1). Simulators and emulators cannot scan
   for Bluetooth devices; use them for build and UI checks only.
 - **Node** 20.19.4 or newer (tested with 22.15.1) and **npm**. Use npm only: the lockfile is
   `package-lock.json`.
@@ -205,12 +205,13 @@ Before sign-in works, these must be in place:
 Known limits of this version:
 
 - The on-device transcript path (`setMicState(true, true, true, false)` and `local_transcription`) is
-  written against the SDK 3.3.0 typings. It has not been run on Mentra Live glasses yet.
+  written against the SDK 3.4.1 typings. It has not been run on Mentra Live glasses yet.
 - Raw audio is not uploaded. Phone location, calendar and notifications are not read, because each needs
   its own permission and config plugin.
 - Photos stay on the appliance, with no gallery or viewer yet.
-- Records waiting to be sent are plain JSON in the app's documents folder until the appliance has saved
-  them.
+- Records waiting to be sent are plain JSON in the app's documents folder, labelled by Portal
+  account and appliance address. Signing out hides them; signing back into the same account and
+  appliance resumes them. Records from the older unlabelled queue are never sent automatically.
 - The Companion Memory app uses the same `companion://` scheme. Check on a phone with both installed
   that the sign-in returns to this app.
 
@@ -274,7 +275,7 @@ only.
 
 The SDK makes these requests on its own:
 
-- **Usage analytics: off.** By default SDK 3.3.0 sends usage events to Mentra's PostHog
+- **Usage analytics: off.** By default SDK 3.4.1 sends usage events to Mentra's PostHog
   project, tagged with an anonymous install ID and the glasses model, manufacturing serial and
   build number. `analytics: false` in `app.config.ts` disables them. In the generated projects
   that is `MentraBluetoothSdkAnalyticsDisabled = true` in the iOS `Info.plist` and
@@ -286,7 +287,7 @@ The SDK makes these requests on its own:
   anonymous `install_id` that analytics would use, the app identifier, version, build, build
   type, install source and environment, the SDK version, platform and surface, and the OS
   platform and version. Mentra records each check. It runs whether or not analytics are
-  disabled, and the SDK 3.3.0 README documents no switch to turn it off. If a network blocks
+  disabled, and the SDK 3.4.1 README documents no switch to turn it off. If a network blocks
   `core.mentraglass.com`, only a developer-console banner about new SDK versions is lost.
 - **Not used:** the SDK's OTA downloads, video uploads and streaming. A photo upload runs only
   when you press **Take a photo**, and it goes to your appliance.
@@ -307,9 +308,11 @@ Permissions:
 
 On-device data: `companion-saved-glasses.json` in the app's documents directory holds the ID, model,
 name and Bluetooth address of the last connected glasses (no pairing code). **Forget** deletes it.
-Companion adds `companion-settings.json` (your choices) and `companion-capture-queue.json` (glasses
-records not yet saved by the appliance, held as plain text until they are sent). CI-Portal tokens are
-kept in the device keystore, and **Sign out** removes them. The event feed and console live in memory and are never
+Companion adds `companion-settings.json` (your choices) and `companion-capture-queues-v2.json`
+(records not yet saved, partitioned by Portal subject and appliance origin). A prior
+`companion-capture-queue.json` has no owner label, so it remains on the phone but is not replayed.
+CI-Portal tokens are kept in the device keystore, and **Sign out** removes them and deactivates
+the queue. The event feed and console live in memory and are never
 uploaded; the console records how many characters were sent to the display, not the text.
 
 ## Signing and store builds

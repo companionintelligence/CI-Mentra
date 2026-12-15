@@ -116,6 +116,7 @@ export function CompanionPanel({ companion }: { companion: CompanionController }
               last
             />
             <InfoRow label="Waiting to send" value={`${companion.queueSize} records`} last />
+            <Hint>Waiting records belong to the signed-in account and this appliance. Signing out keeps them on this phone for that same account and appliance.</Hint>
             <Hint>
               While capture is on and the glasses are connected, the glasses microphone is on, and the glasses show
               their own indicator. Only final transcripts are stored, never raw audio.

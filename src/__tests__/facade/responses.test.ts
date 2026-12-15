@@ -29,7 +29,7 @@ jest.mock('../../providers', () => ({
 jest.mock('../../config', () => ({
   config: {
     providers: { default: 'ollama' },
-    facade: { apiKey: '' },
+    facade: { apiKey: 'test-key' },
     rateLimit: { rpm: 60, tpm: 100000 },
   },
 }));

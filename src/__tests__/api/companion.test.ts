@@ -379,28 +379,28 @@ describe('owner allowlist', () => {
   const owner = { sub: 'user_owner', name: 'Liam', email: 'liam@example.com' };
   const stranger = { sub: 'user_stranger', name: 'Someone Else', email: 'stranger@example.com' };
 
-  it('allows any signed-in Portal user when the allowlist is empty (single-user default)', async () => {
+  it('denies a signed-in Portal user when the owner allowlist is empty', async () => {
     const res = await request(makeApp())
       .get('/api/companion/status')
       .set('Cookie', signedSessionCookie(owner));
 
     expect(res.status).toBe(200);
-    expect(res.body.authenticated).toBe(true);
-    expect(res.body.user).toEqual(owner);
+    expect(res.body.authenticated).toBe(false);
+    expect(res.body.user).toBeNull();
   });
 
-  it('warns that access is open when the allowlist is empty', async () => {
+  it('warns that Portal access is denied when the allowlist is empty', async () => {
     await request(makeApp()).get('/api/companion/status').set('Cookie', signedSessionCookie(owner));
 
     expect(openAccessWarnings()).toHaveLength(1);
-    expect(String(openAccessWarnings()[0][1])).toContain('ANY user who can sign in to CI-Portal');
+    expect(String(openAccessWarnings()[0][1])).toContain('denying CI-Portal users');
   });
 
   it('warns ONCE, not per request — a line on every call is noise, not signal', async () => {
     const app = makeApp();
     for (let i = 0; i < 5; i++) {
       const res = await request(app).get('/api/companion/status').set('Cookie', signedSessionCookie(owner));
-      expect(res.body.authenticated).toBe(true);
+      expect(res.body.authenticated).toBe(false);
     }
 
     expect(openAccessWarnings()).toHaveLength(1);

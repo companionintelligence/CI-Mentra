@@ -33,8 +33,8 @@ function extractBearer(req: Request): string | null {
 }
 
 function matchesFacadeKey(token: string): boolean {
-  // Empty configured key = allow all (dev default), preserving prior behavior.
-  return !config.facade.apiKey || token === config.facade.apiKey;
+  // An unset key must never make a deployed facade accept an arbitrary bearer.
+  return config.facade.apiKey ? token === config.facade.apiKey : Boolean(config.dev?.allowAnonymous);
 }
 
 /**

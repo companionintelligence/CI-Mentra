@@ -2,10 +2,13 @@
 import { File, Paths } from 'expo-file-system';
 
 import type { CaptureRecord, CaptureKind } from './records';
+import { isQueueScope, QUEUE_LIMIT, type SavedQueue } from './queue';
 import type { CompanionSettings } from './settings';
 
 const SETTINGS_FILE = 'companion-settings.json';
-const QUEUE_FILE = 'companion-capture-queue.json';
+// The old file has no owner or appliance identity. Never replay it automatically.
+const LEGACY_QUEUE_FILE = 'companion-capture-queue.json';
+const QUEUES_FILE = 'companion-capture-queues-v2.json';
 
 const KINDS: readonly CaptureKind[] = ['speech', 'input', 'device'];
 
@@ -54,11 +57,27 @@ export async function saveSettings(settings: CompanionSettings): Promise<void> {
   writeJson(SETTINGS_FILE, settings);
 }
 
-export async function loadQueue(): Promise<CaptureRecord[]> {
-  const raw = await readJson(QUEUE_FILE);
-  return Array.isArray(raw) ? raw.filter(isRecord) : [];
+export function parseQueueStore(raw: unknown): SavedQueue[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const store = raw as { version?: unknown; queues?: unknown };
+  if (store.version !== 2 || !Array.isArray(store.queues)) return [];
+  return store.queues.flatMap((entry: unknown): SavedQueue[] => {
+    if (!entry || typeof entry !== 'object') return [];
+    const value = entry as { scope?: unknown; records?: unknown };
+    if (!isQueueScope(value.scope) || !Array.isArray(value.records)) return [];
+    const records = value.records.filter(isRecord).slice(-QUEUE_LIMIT);
+    return records.length ? [{ scope: value.scope, records }] : [];
+  });
 }
 
-export async function saveQueue(records: readonly CaptureRecord[]): Promise<void> {
-  writeJson(QUEUE_FILE, records);
+export async function loadQueueStore(): Promise<{ saved: SavedQueue[]; legacyPendingCount: number }> {
+  const [raw, legacy] = await Promise.all([readJson(QUEUES_FILE), readJson(LEGACY_QUEUE_FILE)]);
+  return {
+    saved: parseQueueStore(raw),
+    legacyPendingCount: Array.isArray(legacy) ? legacy.filter(isRecord).length : 0,
+  };
+}
+
+export async function saveQueueStore(saved: readonly SavedQueue[]): Promise<void> {
+  writeJson(QUEUES_FILE, { version: 2, queues: saved });
 }

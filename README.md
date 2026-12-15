@@ -1,16 +1,16 @@
 <h1 align="center">CI-Mentra</h1>
 
-<p align="center"><strong>Mentra Glass Live App</strong></p>
+<p align="center"><strong>Mentra Live phone companion and appliance API</strong></p>
 
 [![tag](https://img.shields.io/github/v/tag/companionintelligence/CI-Mentra?style=flat-square&color=0a6358&label=tag)](https://github.com/companionintelligence/CI-Mentra/tags)
-[![platform](https://img.shields.io/badge/platform-MentraOS%20%C2%B7%20Node.js%20%C2%B7%20Deno-0a6358?style=flat-square)](https://github.com/companionintelligence/CI-Mentra)
+[![platform](https://img.shields.io/badge/platform-iOS%20%C2%B7%20Android%20%C2%B7%20Deno-0a6358?style=flat-square)](https://github.com/companionintelligence/CI-Mentra)
 [![License](https://img.shields.io/badge/license-PolyForm%20NC%201.0-0a6358?style=flat-square)](LICENSE.md)
 [![Discord](https://img.shields.io/badge/chat-Discord-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.com/invite/yQp9hwpzAa)
 
-<p align="center"><a href="https://mentra.ci.computer">Website</a> · <a href="#ollama-over-tailscale">Get started</a> · <a href="https://docs.ci.computer/docs/reference/open-source-systems">Systems map</a> · <a href="https://docs.ci.computer/docs/apps-available/first-party-apps/mentra-live">Documentation</a></p>
+<p align="center"><a href="https://mentra.ci.computer">Website</a> · <a href="#mobile-app-ios-and-android">Get started</a> · <a href="https://docs.ci.computer/docs/reference/open-source-systems">Systems map</a> · <a href="https://docs.ci.computer/docs/apps-available/first-party-apps/mentra-live">Documentation</a></p>
 
 <p align="center">
-  <a href="https://mentra.ci.computer"><img src="https://img.shields.io/badge/Open%20hosted%20setup-Open%20hosted%20setup-0a6358?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Open hosted setup" height="30"></a>
+  <a href="mobile/README.md"><img src="https://img.shields.io/badge/Set%20up%20phone%20app-Set%20up%20phone%20app-0a6358?style=for-the-badge&logo=android&logoColor=white" alt="Set up phone app" height="30"></a>
 </p>
 
 
@@ -36,6 +36,12 @@ it also sends what the wearer says (final transcripts), button and touch events,
 battery changes to your appliance's memory. It can ask the agent a question and take a
 photo on request. Raw audio is not uploaded. See
 [the phone app's companion section](mobile/README.md#companion-sign-in-memory-and-the-agent).
+
+A Hub install runs the appliance API and companion browser UI in the container.
+The native phone app is installed separately and connects to that appliance over
+HTTPS with a CI-Portal bearer. Set `PORTAL_OIDC_ENABLED=true` and
+`MENTRA_ALLOWED_USERS` to the wearer's Portal email or `sub`; without an owner,
+Portal accounts are denied. The former MentraOS Cloud SDK capture bridge is retired.
 
 ```bash
 cd mobile
@@ -153,7 +159,7 @@ façade (`/v1`) or the companion API. `FACADE_API_KEY` is not affected.
 
 | Var | Meaning | Default |
 |-----|---------|---------|
-| `MENTRA_ALLOWED_USERS` | Emails or Portal `sub` values this appliance serves | _(empty: every Portal user who can sign in, with a warning logged once)_ |
+| `MENTRA_ALLOWED_USERS` | Emails or Portal `sub` values this appliance serves | _(empty: Portal identities are denied)_ |
 
 ### 2. Standardized Ollama connection (CI-Hub instance)
 

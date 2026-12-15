@@ -108,8 +108,8 @@ export const config = {
      * user's `email` or `sub`.
      *
      * The companion API and the OpenAI facade both check it (`auth/owners.ts`).
-     * Empty (the default): every Portal user who can sign in is served, and a
-     * warning is logged once that this should be set.
+     * Empty (the default): Portal identities are denied until an owner is set.
+     * A configured static facade key remains a separate service credential.
      */
     owners: (process.env.MENTRA_ALLOWED_USERS || '')
       .split(',')
