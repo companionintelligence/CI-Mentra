@@ -5,6 +5,7 @@ import type { Request, Response } from 'express';
 const mockConfig = {
   auth: { portal: { enabled: false }, owners: [] as string[] },
   facade: { apiKey: '' },
+  dev: { allowAnonymous: false },
 };
 
 jest.mock('../../config', () => ({ config: mockConfig }));
@@ -44,6 +45,7 @@ beforeEach(() => {
   mockConfig.auth.portal.enabled = false;
   mockConfig.auth.owners = [];
   mockConfig.facade.apiKey = '';
+  mockConfig.dev.allowAnonymous = false;
   mockedVerify.mockReset();
   clearAllSessions();
 });
@@ -57,6 +59,7 @@ describe('requireAuth', () => {
   });
 
   it('accepts a valid OIDC login session cookie (no bearer needed)', async () => {
+    mockConfig.auth.owners = ['liam@ci.computer'];
     const session = createSession(
       { sub: 'user-9', email: 'liam@ci.computer', name: 'Liam' },
       { access_token: 'a', id_token: 'i' },
@@ -73,11 +76,18 @@ describe('requireAuth', () => {
   });
 
   describe('Portal disabled (legacy facade key)', () => {
-    it('allows any bearer when no facade key is configured', async () => {
+    it('denies any bearer when no facade key is configured', async () => {
+      const { req, res, next, state } = makeReqRes('Bearer anything');
+      await requireAuth(req, res, next);
+      expect(state.statusCode).toBe(401);
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('allows a bearer in explicitly anonymous local development', async () => {
+      mockConfig.dev.allowAnonymous = true;
       const { req, res, next } = makeReqRes('Bearer anything');
       await requireAuth(req, res, next);
       expect(next).toHaveBeenCalled();
-      expect((req as AuthenticatedRequest).tenantId).toBe('default');
       expect((req as AuthenticatedRequest).authMethod).toBe('facade-key');
     });
 
@@ -101,6 +111,7 @@ describe('requireAuth', () => {
     });
 
     it('accepts a valid Portal token and attaches identity', async () => {
+      mockConfig.auth.owners = ['liam@companionintelligence.com'];
       mockedVerify.mockResolvedValue({
         subject: 'user-123',
         email: 'liam@companionintelligence.com',
@@ -236,18 +247,20 @@ describe('requireAuth', () => {
       });
     });
 
-    it('serves every Portal user when the list is empty (the default)', async () => {
+    it('denies every Portal user when the owner list is empty', async () => {
       mockConfig.auth.owners = [];
       mockConfig.auth.portal.enabled = true;
       mockedVerify.mockResolvedValue(portalIdentityFor(stranger));
 
       const session = makeReqRes(undefined, sessionCookieFor(stranger));
       await requireAuth(session.req, session.res, session.next);
-      expect(session.next).toHaveBeenCalled();
+      expect(session.state.statusCode).toBe(401);
+      expect(session.next).not.toHaveBeenCalled();
 
       const bearer = makeReqRes('Bearer stranger.portal.jwt');
       await requireAuth(bearer.req, bearer.res, bearer.next);
-      expect(bearer.next).toHaveBeenCalled();
+      expect(bearer.state.statusCode).toBe(401);
+      expect(bearer.next).not.toHaveBeenCalled();
     });
   });
 });

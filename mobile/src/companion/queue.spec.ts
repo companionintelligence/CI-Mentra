@@ -1,4 +1,4 @@
-import { CaptureQueue, QUEUE_LIMIT } from './queue';
+import { CaptureQueue, QUEUE_LIMIT, ScopedCaptureQueues } from './queue';
 import type { CaptureRecord } from './records';
 
 function record(n: number): CaptureRecord {
@@ -65,5 +65,33 @@ describe('CaptureQueue', () => {
 
     expect(queue.size).toBe(0);
     expect(queue.canAttempt(0)).toBe(true);
+  });
+});
+
+describe('ScopedCaptureQueues', () => {
+  const wearer = { portalIssuer: 'https://hub.companionintelligence.com', applianceUrl: 'https://mentra.example.ts.net', subject: 'wearer-1' };
+  const otherAccount = { ...wearer, subject: 'wearer-2' };
+  const otherAppliance = { ...wearer, applianceUrl: 'https://other.example.ts.net' };
+  const otherPortal = { ...wearer, portalIssuer: 'https://hub.example.test' };
+
+  it('keeps pending records with the same account and appliance across sign-out', () => {
+    const queues = new ScopedCaptureQueues();
+    queues.activate(wearer).add([record(1)]);
+    queues.deactivate();
+
+    expect(queues.activeQueue).toBeNull();
+    expect(new ScopedCaptureQueues(queues.snapshot()).activate(wearer).peek(10)).toEqual([record(1)]);
+  });
+
+  it('never offers one account or appliance another scope’s pending records', () => {
+    const queues = new ScopedCaptureQueues();
+    queues.activate(wearer).add([record(1)]);
+
+    expect(queues.activate(otherAccount).peek(10)).toEqual([]);
+    queues.activeQueue?.add([record(2)]);
+    expect(queues.activate(otherAppliance).peek(10)).toEqual([]);
+    expect(queues.activate(otherPortal).peek(10)).toEqual([]);
+    expect(queues.activate(wearer).peek(10)).toEqual([record(1)]);
+    expect(queues.activate(otherAccount).peek(10)).toEqual([record(2)]);
   });
 });

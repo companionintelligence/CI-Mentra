@@ -12,9 +12,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { CompanionApiError, createCompanionApi, type CompanionApi, type CompanionStatus } from './api';
 import { currentAccessToken, signIn, signOut } from './auth';
-import { normalizeApplianceUrl } from './config';
-import { loadQueue, loadSettings, saveQueue, saveSettings } from './persistence';
-import { CaptureQueue } from './queue';
+import { normalizeApplianceUrl, normalizePortalIssuer } from './config';
+import { loadQueueStore, loadSettings, saveQueueStore, saveSettings } from './persistence';
+import { ScopedCaptureQueues } from './queue';
 import {
   batteryRecord,
   buttonRecord,
@@ -69,6 +69,7 @@ export interface CompanionController {
   signIn(): Promise<void>;
   signOut(): Promise<void>;
   saveAddress(text: string): void;
+  savePortalIssuer(text: string): Promise<void>;
   setCapture(enabled: boolean): void;
   setSource(source: CaptureSource, enabled: boolean): void;
   armAsk(): void;
@@ -111,7 +112,7 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
   const settingsRef = useRef(settings);
   const accountRef = useRef(account);
   const readyRef = useRef(glassesReady);
-  const queueRef = useRef(new CaptureQueue());
+  const queuesRef = useRef(new ScopedCaptureQueues());
   const apiRef = useRef<CompanionApi | null>(null);
   const askArmedRef = useRef(false);
   const armTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -122,6 +123,7 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
   const logSequenceRef = useRef(0);
   const handlersRef = useRef<EventHandlers>(NO_HANDLERS);
   const previousReadyRef = useRef<boolean | null>(null);
+  const accountRequestRef = useRef(0);
 
   const log = useCallback((text: string, tone: CompanionTone = 'neutral') => {
     logSequenceRef.current += 1;
@@ -136,23 +138,41 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
     return sequenceRef.current;
   }, []);
 
-  const schedulePersist = useCallback(() => {
+  const persistQueues = useCallback(() => {
     if (persistTimerRef.current) {
       clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
     }
+    saveQueueStore(queuesRef.current.snapshot()).catch(() => log('Could not save the glasses queue on this phone.', 'warning'));
+  }, [log]);
+
+  const schedulePersist = useCallback(() => {
+    if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
     persistTimerRef.current = setTimeout(() => {
       persistTimerRef.current = null;
-      saveQueue(queueRef.current.snapshot()).catch(() => log('Could not save the glasses queue on this phone.', 'warning'));
+      persistQueues();
     }, PERSIST_DELAY_MS);
-  }, [log]);
+  }, [persistQueues]);
+
+  const forgetActiveAccount = useCallback(() => {
+    accountRequestRef.current += 1;
+    queuesRef.current.deactivate();
+    accountRef.current = null;
+    setAccount(null);
+    setQueueSize(0);
+    // Save immediately on sign-out or appliance change, including the old owner's queue.
+    persistQueues();
+  }, [persistQueues]);
 
   const enqueue = useCallback(
     (records: CaptureRecord[]) => {
       if (records.length === 0) {
         return;
       }
-      const dropped = queueRef.current.add(records);
-      setQueueSize(queueRef.current.size);
+      const queue = queuesRef.current.activeQueue;
+      if (!queue || !accountRef.current) return;
+      const dropped = queue.add(records);
+      setQueueSize(queue.size);
       if (dropped > 0) {
         log(`The queue is full, so ${dropped} of the oldest glasses records were dropped.`, 'warning');
       }
@@ -168,19 +188,21 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
     saveSettings(next).catch(() => log('Could not save the companion settings on this phone.', 'warning'));
   }, [log]);
 
-  // Load what the user chose and what was still waiting to be sent.
+  // Load saved queues, but activate none until the appliance verifies a Portal subject.
   useEffect(() => {
     let cancelled = false;
-    Promise.all([loadSettings(), loadQueue()])
-      .then(([rawSettings, stored]) => {
+    Promise.all([loadSettings(), loadQueueStore()])
+      .then(([rawSettings, store]) => {
         if (cancelled) {
           return;
         }
         const loaded = parseSettings(rawSettings);
         settingsRef.current = loaded;
         setSettings(loaded);
-        queueRef.current = new CaptureQueue([...stored, ...queueRef.current.snapshot()]);
-        setQueueSize(queueRef.current.size);
+        queuesRef.current = new ScopedCaptureQueues(store.saved);
+        if (store.legacyPendingCount > 0) {
+          log(`${store.legacyPendingCount} older glasses records have no account or appliance label and will not be sent automatically.`, 'warning');
+        }
         setSettingsLoaded(true);
       })
       .catch(() => {
@@ -205,45 +227,56 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
     settingsRef.current = settings;
   }, [settings]);
 
-  useEffect(() => {
-    accountRef.current = account;
-  }, [account]);
-
-  const refreshAccount = useCallback(async () => {
-    const client = apiRef.current;
-    if (!client) {
-      setAccount(null);
-      return;
+  const refreshAccount = useCallback(async (): Promise<boolean> => {
+    const requestId = ++accountRequestRef.current;
+    const url = settingsRef.current.applianceUrl;
+    const issuer = settingsRef.current.portalIssuer;
+    if (!url) {
+      forgetActiveAccount();
+      return false;
     }
-    const token = await currentAccessToken();
+    // Bind the verification request to the address we will use as the queue scope.
+    // The memoized client updates in a React effect and may still point at the
+    // previous appliance immediately after Save address.
+    const client = createCompanionApi({ baseUrl: url });
+    const token = await currentAccessToken(issuer);
     if (!token) {
-      setAccount(null);
-      return;
+      if (requestId === accountRequestRef.current) forgetActiveAccount();
+      return false;
     }
     try {
       const status = await client.status(token);
-      if (status.authenticated) {
+      if (requestId !== accountRequestRef.current || url !== settingsRef.current.applianceUrl ||
+          issuer !== settingsRef.current.portalIssuer) return false;
+      if (status.authenticated && status.user?.sub) {
+        const queue = queuesRef.current.activate({ portalIssuer: issuer, applianceUrl: url, subject: status.user.sub });
+        accountRef.current = status;
         setAccount(status);
+        setQueueSize(queue.size);
+        return true;
       } else {
+        forgetActiveAccount();
         await signOut();
-        setAccount(null);
         showNotice('warning', 'This CI-Portal account does not own this appliance. Sign in with the owner account.');
       }
     } catch (error) {
+      if (requestId !== accountRequestRef.current || url !== settingsRef.current.applianceUrl ||
+          issuer !== settingsRef.current.portalIssuer) return false;
       if (error instanceof CompanionApiError && error.status === 401) {
+        forgetActiveAccount();
         await signOut();
-        setAccount(null);
       } else {
         showNotice('warning', `Could not check your account: ${formatError(error)}`);
       }
     }
-  }, [showNotice]);
+    return false;
+  }, [forgetActiveAccount, showNotice]);
 
   useEffect(() => {
     if (settingsLoaded) {
       refreshAccount().catch(() => undefined);
     }
-  }, [settingsLoaded, applianceUrl, refreshAccount]);
+  }, [settingsLoaded, applianceUrl, settings.portalIssuer, refreshAccount]);
 
   // Stop the glasses microphone when the app goes away.
   useEffect(() => {
@@ -294,11 +327,13 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
       }
       setBusy('Asking your companion');
       try {
-        const token = await currentAccessToken();
+        const issuer = settingsRef.current.portalIssuer;
+        const token = await currentAccessToken(issuer);
         if (!token) {
           showNotice('warning', 'Sign in to ask your companion.');
           return;
         }
+        if (issuer !== settingsRef.current.portalIssuer || !accountRef.current) return;
         const reply = await client.ask(token, question, 'glasses');
         setLastAnswer(reply.answer);
         log('Your companion answered.', 'success');
@@ -320,8 +355,13 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
 
   const flush = useCallback(async () => {
     const client = apiRef.current;
-    const queue = queueRef.current;
-    if (!client || queue.size === 0 || flushingRef.current || !settingsRef.current.captureEnabled) {
+    const queues = queuesRef.current;
+    const scope = queues.activeScope;
+    const queue = queues.activeQueue;
+    if (!client || !scope || !queue || !accountRef.current ||
+      scope.applianceUrl !== settingsRef.current.applianceUrl ||
+      scope.portalIssuer !== settingsRef.current.portalIssuer ||
+      queue.size === 0 || flushingRef.current || !settingsRef.current.captureEnabled) {
       return;
     }
     if (!queue.canAttempt(Date.now())) {
@@ -329,10 +369,16 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
     }
     flushingRef.current = true;
     try {
-      const token = await currentAccessToken();
+      const token = await currentAccessToken(scope.portalIssuer);
       if (!token) {
+        if (queues.activeQueue === queue && queues.activeScope === scope) {
+          forgetActiveAccount();
+          showNotice('danger', 'Your sign-in expired. Sign in again to keep sending glasses data.');
+        }
         return;
       }
+      // A sign-out, account switch or address change may have happened while the token renewed.
+      if (queues.activeQueue !== queue || queues.activeScope !== scope) return;
       const batch = queue.peek(FLUSH_BATCH);
       const result = await client.capture(token, batch);
       if (!result.memoryEnabled) {
@@ -349,19 +395,21 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
       }
     } catch (error) {
       if (error instanceof CompanionApiError && error.status === 401) {
-        await signOut();
-        setAccount(null);
-        showNotice('danger', 'Your sign-in expired. Sign in again to keep sending glasses data.');
+        if (queues.activeQueue === queue && queues.activeScope === scope) {
+          forgetActiveAccount();
+          await signOut();
+          showNotice('danger', 'Your sign-in expired. Sign in again to keep sending glasses data.');
+        }
       } else {
         const delay = queue.recordFailure(Date.now());
         log(`Could not send glasses data. Trying again in ${Math.round(delay / 1000)} seconds.`, 'warning');
       }
     } finally {
       flushingRef.current = false;
-      setQueueSize(queue.size);
+      setQueueSize(queues.activeQueue?.size ?? 0);
       schedulePersist();
     }
-  }, [log, schedulePersist, showNotice]);
+  }, [forgetActiveAccount, log, schedulePersist, showNotice]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -472,11 +520,29 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
         );
         return;
       }
+      if (normalized !== settingsRef.current.applianceUrl) forgetActiveAccount();
       updateSettings({ applianceUrl: normalized });
       log(`Appliance set to ${normalized}.`);
     },
-    [log, showNotice, updateSettings],
+    [forgetActiveAccount, log, showNotice, updateSettings],
   );
+
+  const savePortalIssuer = useCallback(async (text: string) => {
+    const normalized = normalizePortalIssuer(text);
+    if (!normalized) {
+      showNotice('warning', 'Enter an https Portal address. Plain http works only for localhost.');
+      return;
+    }
+    if (normalized === settingsRef.current.portalIssuer) return;
+    forgetActiveAccount();
+    try {
+      await signOut();
+      updateSettings({ portalIssuer: normalized });
+      log(`Portal set to ${normalized}. Sign in again to use this account.`, 'success');
+    } catch (error) {
+      showNotice('danger', `Could not change Portal: ${formatError(error)}`);
+    }
+  }, [forgetActiveAccount, log, showNotice, updateSettings]);
 
   const setCapture = useCallback(
     (enabled: boolean) => {
@@ -500,22 +566,22 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
     }
     setBusy('Signing in');
     try {
-      await signIn();
-      await refreshAccount();
-      log('Signed in to CI-Portal.', 'success');
+      forgetActiveAccount();
+      await signIn(settingsRef.current.portalIssuer);
+      if (await refreshAccount()) log('Signed in to CI-Portal.', 'success');
     } catch (error) {
       showNotice('danger', `Sign-in did not finish: ${formatError(error)}`);
     } finally {
       setBusy(null);
     }
-  }, [log, refreshAccount, showNotice]);
+  }, [forgetActiveAccount, log, refreshAccount, showNotice]);
 
   const signOutAction = useCallback(async () => {
+    forgetActiveAccount();
     await signOut();
-    setAccount(null);
     disarm();
-    log('Signed out. Glasses data that is still waiting stays on this phone.');
-  }, [disarm, log]);
+    log('Signed out. Pending glasses data stays on this phone for this account and appliance only.');
+  }, [disarm, forgetActiveAccount, log]);
 
   const takePhoto = useCallback(async () => {
     const client = apiRef.current;
@@ -529,11 +595,13 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
     }
     setBusy('Taking a photo');
     try {
-      const token = await currentAccessToken();
+      const issuer = settingsRef.current.portalIssuer;
+      const token = await currentAccessToken(issuer);
       if (!token) {
         showNotice('warning', 'Sign in again to send the photo.');
         return;
       }
+      if (issuer !== settingsRef.current.portalIssuer || !accountRef.current) return;
       // The glasses send the photo through the phone to the appliance's photo endpoint, with this token.
       await BluetoothSdk.requestPhoto({
         size: 'medium',
@@ -569,6 +637,7 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
     signIn: signInAction,
     signOut: signOutAction,
     saveAddress,
+    savePortalIssuer,
     setCapture,
     setSource,
     armAsk,

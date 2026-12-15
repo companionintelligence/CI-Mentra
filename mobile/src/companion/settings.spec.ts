@@ -16,6 +16,7 @@ describe('parseSettings', () => {
     expect(
       parseSettings({
         applianceUrl: 'ci-mentra.example.ts.net',
+        portalIssuer: 'https://hub.example.test/api/auth',
         captureEnabled: true,
         captureSpeech: false,
         captureInput: 'yes',
@@ -23,6 +24,7 @@ describe('parseSettings', () => {
       }),
     ).toEqual({
       applianceUrl: 'https://ci-mentra.example.ts.net',
+      portalIssuer: 'https://hub.example.test',
       captureEnabled: true,
       captureSpeech: false,
       captureInput: true,
@@ -33,5 +35,11 @@ describe('parseSettings', () => {
   it('drops an appliance address that the app would refuse', () => {
     expect(parseSettings({ applianceUrl: 'http://192.168.1.10:8080' }).applianceUrl).toBe('');
     expect(parseSettings({ applianceUrl: 42 }).applianceUrl).toBe('');
+  });
+
+  it('falls back to the public Portal when a stored issuer is unsafe', () => {
+    expect(parseSettings({ portalIssuer: 'http://192.168.1.10' }).portalIssuer).toBe(DEFAULT_SETTINGS.portalIssuer);
+    expect(parseSettings({ portalIssuer: 'https://user:password@hub.example.test' }).portalIssuer)
+      .toBe(DEFAULT_SETTINGS.portalIssuer);
   });
 });

@@ -10,14 +10,14 @@ export interface OwnerCandidate {
 }
 
 /** Warn-once latch for the empty-allowlist case. See `isOwner`. */
-let warnedOpenOwnership = false;
+let warnedMissingOwners = false;
 
 /**
  * Test/maintenance helper: re-arm the empty-allowlist warning.
  * Only exists because the latch below is module-global by design.
  */
 export function resetOwnerWarning(): void {
-  warnedOpenOwnership = false;
+  warnedMissingOwners = false;
 }
 
 /**
@@ -30,24 +30,22 @@ export function resetOwnerWarning(): void {
  * (MENTRA_ALLOWED_USERS) is that owner list, matched case-insensitively on
  * email or sub.
  *
- * An EMPTY list allows, because every existing single-user deployment has one
- * and silently locking them all out is worse than the exposure. But it is not
- * silent: we warn once per process so the operator learns the box is open to
- * any Portal user. The warn is latched rather than per-request — a line on
- * every call is noise that gets filtered, not a signal.
+ * An empty list fails closed. CI-Portal authenticates any Portal member, not
+ * necessarily this device's wearer. A static facade key remains a separate
+ * service credential; this check only applies to Portal identities.
  */
 export function isOwner(user: OwnerCandidate): boolean {
   const owners = config.auth?.owners ?? [];
 
   if (owners.length === 0) {
-    if (!warnedOpenOwnership) {
-      warnedOpenOwnership = true;
+    if (!warnedMissingOwners) {
+      warnedMissingOwners = true;
       logger.warn(
         { hint: 'Set MENTRA_ALLOWED_USERS to a comma-separated list of owner emails.' },
-        'MENTRA_ALLOWED_USERS is not set: ANY user who can sign in to CI-Portal can use this appliance, with full read/write access to this wearer\'s private memory.'
+        'MENTRA_ALLOWED_USERS is not set: denying CI-Portal users until an appliance owner is configured.'
       );
     }
-    return true;
+    return false;
   }
 
   const candidates = [user.email, user.sub]
