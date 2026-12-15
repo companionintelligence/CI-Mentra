@@ -1,4 +1,9 @@
-import { normalizeApplianceUrl, normalizePortalIssuer, portalDiscoveryIssuer } from './config';
+import { DEFAULT_PORTAL_ISSUER, LEGACY_PORTAL_ISSUER, normalizeApplianceUrl, normalizePortalIssuer, portalDiscoveryIssuer } from './config';
+
+it('defaults to the live Portal issuer and keeps the retired alias only for old data', () => {
+  expect(DEFAULT_PORTAL_ISSUER).toBe('https://hub.ci.computer');
+  expect(LEGACY_PORTAL_ISSUER).toBe('https://hub.companionintelligence.com');
+});
 
 describe('normalizeApplianceUrl', () => {
   it('gives a bare host https', () => {

@@ -6,7 +6,10 @@
  */
 
 /** Default bare Portal issuer. Self-hosted Hubs can use their own issuer. */
-export const DEFAULT_PORTAL_ISSUER = 'https://hub.companionintelligence.com';
+export const DEFAULT_PORTAL_ISSUER = 'https://hub.ci.computer';
+
+/** Issuer of older phone builds, retained to identify their saved capture queue. */
+export const LEGACY_PORTAL_ISSUER = 'https://hub.companionintelligence.com';
 
 /** Portal discovery lives under /api/auth, while token `iss` is the bare origin. */
 export function portalDiscoveryIssuer(issuer: string): string {

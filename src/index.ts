@@ -57,7 +57,7 @@ async function main(): Promise<void> {
     res.json({
       status: 'ok',
       service: 'mentra-bridge',
-      version: '1.0.0',
+      version: '1.1.0',
       auth: {
         mode: config.auth.portal.enabled ? 'portal-oidc' : 'facade-key',
         portalIssuer: config.auth.portal.enabled ? config.auth.portal.issuer : undefined,

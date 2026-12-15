@@ -89,6 +89,15 @@ npx expo prebuild --platform ios --no-install   # generates ios/ from app.config
 npx expo run:ios                                # builds Debug, starts Metro, opens the Simulator
 ```
 
+If `pod install` fails because `download.onnxruntime.ai` serves a certificate
+for another host ([upstream issue](https://github.com/microsoft/onnxruntime/issues/34408)),
+run `python3 scripts/ci/onnxruntime-pod-fallback.py ios/Podfile` from `mobile/`,
+then retry `(cd ios && pod install)`. The script downloads Microsoft's
+ONNX Runtime 1.18.0 NuGet package, verifies its pinned SHA-512, checks out the
+same version of Microsoft's Objective-C source at a pinned commit, and creates
+local pods under the ignored `ios/vendor/` folder. The unsigned iOS workflow
+does this only after the specific certificate error.
+
 To build from the command line instead (after `pod install`, which creates the workspace):
 
 ```bash
@@ -176,7 +185,7 @@ Signing in and sending glasses data is optional, and nothing is sent until you t
 
 1. **CI-Portal sign-in.** In the Companion panel, set **Portal** to the bare Hub issuer that owns
    the appliance (for example `https://hub.example.com`). The default is
-   `https://hub.companionintelligence.com`. The app signs in with Authorization Code + PKCE as
+   `https://hub.ci.computer`. The app signs in with Authorization Code + PKCE as
    public client `ci-mentra`; discovery is under `/api/auth` while JWT `iss` is the bare origin.
    The redirect is `companion://oidc/callback`. Tokens are kept in the device keystore and are
    accepted only for the Portal that issued them. Changing Portal signs out.

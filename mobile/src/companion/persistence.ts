@@ -3,7 +3,7 @@ import { File, Paths } from 'expo-file-system';
 
 import type { CaptureRecord, CaptureKind } from './records';
 import { isQueueScope, QUEUE_LIMIT, type SavedQueue } from './queue';
-import { DEFAULT_PORTAL_ISSUER } from './config';
+import { LEGACY_PORTAL_ISSUER } from './config';
 import type { CompanionSettings } from './settings';
 
 const SETTINGS_FILE = 'companion-settings.json';
@@ -68,7 +68,7 @@ export function parseQueueStore(raw: unknown): SavedQueue[] {
     // Version 2 was written only by the fixed public Portal build, so its
     // otherwise unlabelled issuer can be safely migrated to that issuer.
     const scope = store.version === 2 && value.scope && typeof value.scope === 'object'
-      ? { ...value.scope, portalIssuer: DEFAULT_PORTAL_ISSUER }
+      ? { ...value.scope, portalIssuer: LEGACY_PORTAL_ISSUER }
       : value.scope;
     if (!isQueueScope(scope) || !Array.isArray(value.records)) return [];
     const records = value.records.filter(isRecord).slice(-QUEUE_LIMIT);

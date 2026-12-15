@@ -9,6 +9,8 @@
 
 <p align="center"><a href="https://mentra.ci.computer">Website</a> · <a href="#mobile-app-ios-and-android">Get started</a> · <a href="https://docs.ci.computer/docs/reference/open-source-systems">Systems map</a> · <a href="https://docs.ci.computer/docs/apps-available/first-party-apps/mentra-live">Documentation</a></p>
 
+Release changes and deployment notes: [CHANGELOG.md](CHANGELOG.md).
+
 <p align="center">
   <a href="mobile/README.md"><img src="https://img.shields.io/badge/Set%20up%20phone%20app-Set%20up%20phone%20app-0a6358?style=for-the-badge&logo=android&logoColor=white" alt="Set up phone app" height="30"></a>
 </p>
@@ -110,7 +112,7 @@ JWKS with `iss`/`aud`/`exp` checks (mirrors CI-Server's `PortalTokenService`).
 | Var | Meaning | Default |
 |-----|---------|---------|
 | `PORTAL_OIDC_ENABLED` | Accept Portal OIDC bearer tokens | `false` |
-| `PORTAL_OIDC_ISSUER` | Expected `iss` — the **bare origin**, no `/api/auth` | `https://hub.companionintelligence.com` |
+| `PORTAL_OIDC_ISSUER` | Expected `iss` — the **bare origin**, no `/api/auth` | `https://hub.ci.computer` |
 | `PORTAL_OIDC_JWKS_URI` | Portal JWKS endpoint | `<PORTAL_OIDC_ISSUER>/api/auth/jwks` |
 | `PORTAL_OIDC_AUDIENCE` | Comma-separated allowlist of accepted `aud` (client ids) | `ci-mentra` |
 

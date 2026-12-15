@@ -42,4 +42,9 @@ describe('parseSettings', () => {
     expect(parseSettings({ portalIssuer: 'https://user:password@hub.example.test' }).portalIssuer)
       .toBe(DEFAULT_SETTINGS.portalIssuer);
   });
+
+  it('preserves a previously selected Portal when the default changes', () => {
+    expect(parseSettings({ portalIssuer: 'https://hub.companionintelligence.com', captureEnabled: true }))
+      .toMatchObject({ portalIssuer: 'https://hub.companionintelligence.com', captureEnabled: true });
+  });
 });
