@@ -111,7 +111,7 @@ JWKS with `iss`/`aud`/`exp` checks (mirrors CI-Server's `PortalTokenService`).
 |-----|---------|---------|
 | `PORTAL_OIDC_ENABLED` | Accept Portal OIDC bearer tokens | `false` |
 | `PORTAL_OIDC_ISSUER` | Expected `iss` — the **bare origin**, no `/api/auth` | `https://hub.companionintelligence.com` |
-| `PORTAL_OIDC_JWKS_URI` | Portal JWKS endpoint | `<origin>/api/auth/jwks` |
+| `PORTAL_OIDC_JWKS_URI` | Portal JWKS endpoint | `<PORTAL_OIDC_ISSUER>/api/auth/jwks` |
 | `PORTAL_OIDC_AUDIENCE` | Comma-separated allowlist of accepted `aud` (client ids) | `ci-mentra` |
 
 A Portal token's `aud` is the client it was issued to, so by default CI-Mentra accepts
@@ -137,11 +137,15 @@ the signed `mentra_session` cookie, which the façade also accepts as a credenti
 | Var | Meaning | Default |
 |-----|---------|---------|
 | `MENTRA_OIDC_ENABLED` | Enable the interactive login flow | `false` |
-| `MENTRA_OIDC_ISSUER` | Discovery base URL (**includes** `/api/auth`) | `https://hub.companionintelligence.com/api/auth` |
+| `MENTRA_OIDC_ISSUER` | Discovery base URL (**includes** `/api/auth`) | `<PORTAL_OIDC_ISSUER>/api/auth` |
 | `MENTRA_OIDC_CLIENT_ID` | Registered public PKCE client | `ci-mentra` |
 | `MENTRA_OIDC_SCOPES` | Requested scopes | `openid profile email offline_access` |
 | `MENTRA_OIDC_REDIRECT_URI` | Override; else `${proto}://${host}/api/auth/callback` | _(derived)_ |
 | `MENTRA_SESSION_SECRET` | Signs session/tx cookies (set in prod) | _(random per boot)_ |
+
+For a paired self-hosted Hub, set its bare Portal origin in `PORTAL_OIDC_ISSUER`;
+the browser discovery URL and JWKS URL then follow that origin unless explicitly
+overridden.
 
 > CI-Portal registers `ci-mentra` as a public PKCE client, and returns a sign-in
 > only to some addresses: `localhost`, a private network address or `.local` name,

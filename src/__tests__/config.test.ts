@@ -82,6 +82,29 @@ describe('config', () => {
     expect(config.hub.url).toBe('http://ci-hub:5002');
   });
 
+  it('derives browser discovery and JWKS from the configured Portal issuer', async () => {
+    process.env.PORTAL_OIDC_ISSUER = 'https://hub.example.net/';
+    delete process.env.PORTAL_OIDC_JWKS_URI;
+    delete process.env.MENTRA_OIDC_ISSUER;
+
+    const { config } = await import('../config.ts');
+
+    expect(config.auth.portal.issuer).toBe('https://hub.example.net');
+    expect(config.auth.portal.jwksUri).toBe('https://hub.example.net/api/auth/jwks');
+    expect(config.auth.oidc.issuer).toBe('https://hub.example.net/api/auth');
+  });
+
+  it('honors explicit browser discovery and JWKS overrides', async () => {
+    process.env.PORTAL_OIDC_ISSUER = 'https://hub.example.net';
+    process.env.PORTAL_OIDC_JWKS_URI = 'https://keys.example.net/jwks';
+    process.env.MENTRA_OIDC_ISSUER = 'https://login.example.net/api/auth';
+
+    const { config } = await import('../config.ts');
+
+    expect(config.auth.portal.jwksUri).toBe('https://keys.example.net/jwks');
+    expect(config.auth.oidc.issuer).toBe('https://login.example.net/api/auth');
+  });
+
   it('accepts only ci-mentra tokens when PORTAL_OIDC_AUDIENCE is unset', async () => {
     delete process.env.PORTAL_OIDC_AUDIENCE;
     const { config } = await import('../config.ts');

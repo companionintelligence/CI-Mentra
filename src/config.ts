@@ -27,6 +27,10 @@ function isTruthy(rawValue: string | undefined): boolean {
 
 /** The CI-Portal client this app signs in as, and the only `aud` accepted by default. */
 const DEFAULT_PORTAL_AUDIENCE = 'ci-mentra';
+const portalIssuer = normalizeBaseUrl(
+  process.env.PORTAL_OIDC_ISSUER,
+  'https://hub.companionintelligence.com',
+);
 
 /**
  * Accepted `aud` values for a presented CI-Portal token, from a comma-separated
@@ -119,8 +123,9 @@ export const config = {
       enabled: isTruthy(process.env.PORTAL_OIDC_ENABLED),
       // Expected `iss` claim. CI-Portal (better-auth) serves discovery under
       // `/api/auth` but signs the `iss` as the BARE ORIGIN — do not add /api/auth.
-      issuer: process.env.PORTAL_OIDC_ISSUER || 'https://hub.companionintelligence.com',
-      jwksUri: normalizeBaseUrl(process.env.PORTAL_OIDC_JWKS_URI, 'https://hub.companionintelligence.com/api/auth/jwks', 'https'),
+      issuer: portalIssuer,
+      // Derive both endpoints from the paired Hub's issuer unless individually overridden.
+      jwksUri: normalizeBaseUrl(process.env.PORTAL_OIDC_JWKS_URI, `${portalIssuer}/api/auth/jwks`, 'https'),
       // `aud` on a Portal token is the client it was issued to. Only this app's
       // own client is accepted by default: a token Portal issued to another app,
       // such as a Hub or a Companion Memory, belongs to that app. List another
@@ -131,7 +136,7 @@ export const config = {
       enabled: isTruthy(process.env.MENTRA_OIDC_ENABLED),
       // Discovery base URL (includes /api/auth); discovery appends
       // /.well-known/openid-configuration and reads all endpoints from it.
-      issuer: normalizeBaseUrl(process.env.MENTRA_OIDC_ISSUER, 'https://hub.companionintelligence.com/api/auth', 'https'),
+      issuer: normalizeBaseUrl(process.env.MENTRA_OIDC_ISSUER, `${portalIssuer}/api/auth`, 'https'),
       // Public PKCE client id. CI-Portal registers `ci-mentra` for this app.
       clientId: process.env.MENTRA_OIDC_CLIENT_ID || DEFAULT_PORTAL_AUDIENCE,
       clientSecret: process.env.MENTRA_OIDC_CLIENT_SECRET || '',

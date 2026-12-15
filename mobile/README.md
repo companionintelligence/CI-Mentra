@@ -195,7 +195,9 @@ Before sign-in works, these must be in place:
 
 - **CI-Portal** lists `ci-mentra` as a public client (`PUBLIC_CLIENTS` in
   `apps/hono-app/src/domains/core/services/oidcClients.ts`). The redirect `companion://oidc/callback`
-  is on Portal's allowlist for native apps.
+  is on Portal's allowlist for native apps. Its `jwtAccessTokenPlugin` must also include
+  `ci-mentra` in `JWT_ACCESS_TOKEN_CLIENTS`: an opaque OAuth access token cannot pass
+  the appliance's JWKS signature and audience checks.
 - **The appliance** runs with `PORTAL_OIDC_ENABLED=true`, `MENTRA_ALLOWED_USERS` set to the owner's email,
   `PORTAL_OIDC_AUDIENCE` left at its default (`ci-mentra`), and memory on (`MENTRA_MEMORY_ENABLED=true`
   with a memory key).
