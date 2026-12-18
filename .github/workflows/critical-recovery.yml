@@ -1,0 +1,47 @@
+name: Critical Mentra capture and identity
+
+on:
+  pull_request:
+  schedule:
+    - cron: '37 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: critical-mentra-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  critical:
+    name: Mentra capture, sessions and Memory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install locked dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: npm ci --no-audit --no-fund
+      - name: Verify authenticated capture, sessions and Memory transfer
+        id: tests
+        run: npm test -- --runInBand --runTestsByPath src/__tests__/api/companion-capture.test.ts src/__tests__/auth/oidc.test.ts src/__tests__/auth/portal-token.test.ts src/__tests__/auth/sessions.test.ts src/__tests__/agent/session-history.test.ts src/__tests__/memory/companion-memory.test.ts
+      - name: Record evidence
+        if: always()
+        env:
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          {
+            printf '### Mentra capture recovery and identity\n\n'
+            printf 'Commit %s\n' "$GITHUB_SHA"
+            printf 'Capture, sessions and Memory boundary: %s\n' "${TESTS:-skipped}"
+            printf 'Physical glasses, mobile builds and production accounts: skipped (isolated CI)\n'
+          } >> "$GITHUB_STEP_SUMMARY"
