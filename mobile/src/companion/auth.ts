@@ -4,7 +4,18 @@ import * as AuthSession from 'expo-auth-session';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 
+import { CompanionApiError } from './api';
 import { PORTAL_CLIENT_ID, PORTAL_SCOPES, REDIRECT_PATH, REDIRECT_SCHEME, portalDiscoveryIssuer } from './config';
+import { loadEd25519Only, saveEd25519Only } from './persistence';
+import {
+  applianceAcceptsMlDsa,
+  ED25519_ONLY_MS,
+  ML_DSA_ALG,
+  parseEd25519Only,
+  tokenAlg,
+  tokenAlgParams,
+  type Ed25519OnlyUntil,
+} from './tokenAlg';
 import { needsRefresh, parseStoredTokens, tokensFromResponse, type StoredTokens } from './tokens';
 
 // Completes a browser session that was opened in a tab (on web). Harmless on device.
@@ -104,8 +115,49 @@ export async function signOut(): Promise<void> {
   });
 }
 
+// Asking for ML-DSA-65 (Companion Hub ADR 004, decision 6). The app reads the appliance's status before
+// each sign-in and before the first refresh after it starts, and asks Portal for ML-DSA-65 on the code
+// exchange and every refresh while the appliance lists it. An appliance that refuses an ML-DSA-65 token
+// anyway is remembered as Ed25519-only for 24 hours (fallBackToEd25519).
+
+let ed25519Only: Promise<Ed25519OnlyUntil> | null = null;
+/** What each appliance's status said, read at most once per sign-in and once per app start. */
+const statusReads = new Map<string, Promise<boolean>>();
+
+function rememberedEd25519Only(): Promise<Ed25519OnlyUntil> {
+  ed25519Only ??= loadEd25519Only().then(parseEd25519Only, () => ({}));
+  return ed25519Only;
+}
+
+async function asksForMlDsa(applianceUrl: string | undefined, readAgain: boolean): Promise<boolean> {
+  if (!applianceUrl) return false;
+  const until = (await rememberedEd25519Only())[applianceUrl];
+  if (until !== undefined && until > Date.now()) return false;
+  if (readAgain || !statusReads.has(applianceUrl)) {
+    statusReads.set(applianceUrl, applianceAcceptsMlDsa(applianceUrl));
+  }
+  return statusReads.get(applianceUrl)!;
+}
+
+async function rememberEd25519Only(applianceUrl: string): Promise<void> {
+  const now = Date.now();
+  const kept = Object.entries(await rememberedEd25519Only()).filter(([, until]) => until > now);
+  const next: Ed25519OnlyUntil = { ...Object.fromEntries(kept), [applianceUrl]: now + ED25519_ONLY_MS };
+  ed25519Only = Promise.resolve(next);
+  // Kept in memory for this run even when the phone cannot save it.
+  await saveEd25519Only(next).catch(() => undefined);
+}
+
+/** Forgets what this run has read and remembered. For tests: an app start begins with neither. */
+export function resetTokenAlgStateForTests(): void {
+  ed25519Only = null;
+  statusReads.clear();
+}
+
 /** Opens CI-Portal in the browser, exchanges the code and keeps the tokens. */
-export async function signIn(issuer: string): Promise<StoredTokens> {
+export async function signIn(issuer: string, applianceUrl?: string): Promise<StoredTokens> {
+  // Read now, while the person is in the browser. A failed or slow read means Ed25519.
+  const askMlDsa = asksForMlDsa(applianceUrl, true);
   const document = await portalDiscovery(issuer);
   const redirect = redirectUri();
   const request = new AuthSession.AuthRequest({
@@ -130,7 +182,12 @@ export async function signIn(issuer: string): Promise<StoredTokens> {
   }
 
   const response = await AuthSession.exchangeCodeAsync(
-    { clientId: PORTAL_CLIENT_ID, code, redirectUri: redirect, extraParams: { code_verifier: codeVerifier } },
+    {
+      clientId: PORTAL_CLIENT_ID,
+      code,
+      redirectUri: redirect,
+      extraParams: { code_verifier: codeVerifier, ...tokenAlgParams(await askMlDsa) },
+    },
     document,
   );
   const tokens = tokensFromResponse(response, Date.now());
@@ -141,7 +198,7 @@ export async function signIn(issuer: string): Promise<StoredTokens> {
 /** One renewal at a time, shared by every caller that finds the token close to expiry. */
 const renewals = new Map<number, Promise<StoredTokens | null>>();
 
-async function renew(session: PortalSession): Promise<StoredTokens | null> {
+async function renew(session: PortalSession, applianceUrl: string | undefined): Promise<StoredTokens | null> {
   if (!session.tokens.refreshToken) {
     return null;
   }
@@ -149,9 +206,17 @@ async function renew(session: PortalSession): Promise<StoredTokens | null> {
     const refreshToken = session.tokens.refreshToken;
     const pending = (async () => {
       try {
-        const document = await portalDiscovery(session.issuer);
+        const [document, askMlDsa] = await Promise.all([
+          portalDiscovery(session.issuer),
+          asksForMlDsa(applianceUrl, false),
+        ]);
         const response = await AuthSession.refreshAsync(
-          { clientId: PORTAL_CLIENT_ID, refreshToken, scopes: PORTAL_SCOPES },
+          {
+            clientId: PORTAL_CLIENT_ID,
+            refreshToken,
+            scopes: PORTAL_SCOPES,
+            ...(askMlDsa ? { extraParams: tokenAlgParams(true) } : {}),
+          },
           document,
         );
         const tokens = tokensFromResponse(
@@ -178,7 +243,7 @@ async function renew(session: PortalSession): Promise<StoredTokens | null> {
  * The access token to present now, renewed first when it is close to expiry.
  * Null when the phone is signed out, or when the session can no longer be renewed.
  */
-export async function currentAccessToken(issuer: string): Promise<string | null> {
+export async function currentAccessToken(issuer: string, applianceUrl?: string): Promise<string | null> {
   const session = await loadSession(issuer);
   if (!session) {
     return null;
@@ -187,7 +252,7 @@ export async function currentAccessToken(issuer: string): Promise<string | null>
   if (!needsRefresh(session.tokens, now)) {
     return session.tokens.accessToken;
   }
-  const renewed = await renew(session);
+  const renewed = await renew(session, applianceUrl);
   if (renewed) {
     return renewed.accessToken;
   }
@@ -196,4 +261,57 @@ export async function currentAccessToken(issuer: string): Promise<string | null>
   }
   await clearIfCurrent(session);
   return null;
+}
+
+/**
+ * The appliance refused this ML-DSA-65 token: remember it as Ed25519-only for 24 hours, and renew once
+ * without asking for ML-DSA-65. Returns the Ed25519 token to retry with, or null when the refused token
+ * was not ML-DSA-65 or there is nothing to renew with (then the next sign-in asks for Ed25519).
+ */
+export async function fallBackToEd25519(
+  issuer: string,
+  applianceUrl: string,
+  refusedToken: string,
+): Promise<string | null> {
+  if (tokenAlg(refusedToken) !== ML_DSA_ALG) {
+    return null;
+  }
+  await rememberEd25519Only(applianceUrl);
+  const before = await loadSession(issuer);
+  if (!before) {
+    return null;
+  }
+  // A renewal already under way may still ask for ML-DSA-65; let it finish, then look again.
+  await renewals.get(before.id);
+  const session = await loadSession(issuer);
+  if (!session) {
+    return null;
+  }
+  // Another request may have got an Ed25519 token already; otherwise renew once, now without ML-DSA-65.
+  const tokens = tokenAlg(session.tokens.accessToken) === ML_DSA_ALG ? await renew(session, applianceUrl) : session.tokens;
+  return tokens && tokenAlg(tokens.accessToken) !== ML_DSA_ALG ? tokens.accessToken : null;
+}
+
+/**
+ * Runs `call` with `token`. When the appliance refuses an ML-DSA-65 token with 401, it falls back to
+ * Ed25519 (fallBackToEd25519) and retries once. Any other failure, or a second refusal, is thrown.
+ */
+export async function callWithToken<T>(
+  issuer: string,
+  applianceUrl: string,
+  token: string,
+  call: (token: string) => Promise<T>,
+): Promise<T> {
+  try {
+    return await call(token);
+  } catch (error) {
+    if (!(error instanceof CompanionApiError) || error.status !== 401) {
+      throw error;
+    }
+    const retry = await fallBackToEd25519(issuer, applianceUrl, token);
+    if (!retry) {
+      throw error;
+    }
+    return call(retry);
+  }
 }
