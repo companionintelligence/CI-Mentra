@@ -209,6 +209,10 @@ Before sign-in works, these must be in place:
   is on Portal's allowlist for native apps. Its `jwtAccessTokenPlugin` must also include
   `ci-mentra` in `JWT_ACCESS_TOKEN_CLIENTS`: an opaque OAuth access token cannot pass
   the appliance's JWKS signature and audience checks.
+- **Token algorithm.** The phone does not send `ci_token_alg`, so Portal signs its tokens with
+  Ed25519. The appliance is their only checker, and it verifies with jose 5, which cannot check
+  ML-DSA-65. Portal's per-client setting for `ci-mentra` decides when that changes, once the
+  appliance accepts ML-DSA-65 (Companion Hub ADR 004, rule 3 of decision 3).
 - **The appliance** runs with `PORTAL_OIDC_ENABLED=true`, `MENTRA_ALLOWED_USERS` set to the owner's email,
   `PORTAL_OIDC_AUDIENCE` left at its default (`ci-mentra`), and memory on (`MENTRA_MEMORY_ENABLED=true`
   with a memory key).

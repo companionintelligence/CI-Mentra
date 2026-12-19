@@ -129,6 +129,9 @@ export async function signIn(issuer: string): Promise<StoredTokens> {
     throw new SignInError('CI-Portal did not return a sign-in code.');
   }
 
+  // No ci_token_alg here or on refresh, so Portal signs Ed25519. The only checker of this token is the
+  // CI-Mentra server (jose 5), which cannot verify ML-DSA-65. Portal switches ci-mentra over itself,
+  // by its per-client setting for partner clients, once that server can (Hub ADR 004, rule 3 of decision 3).
   const response = await AuthSession.exchangeCodeAsync(
     { clientId: PORTAL_CLIENT_ID, code, redirectUri: redirect, extraParams: { code_verifier: codeVerifier } },
     document,

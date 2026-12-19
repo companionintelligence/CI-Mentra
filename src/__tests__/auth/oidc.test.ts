@@ -4,6 +4,8 @@ import {
   pkcePair,
   randomToken,
   authorizationUrl,
+  exchangeCode,
+  refreshTokens,
   toUserClaims,
   endSessionUrl,
   type Discovery,
@@ -60,6 +62,33 @@ describe('authorizationUrl', () => {
     expect(url.searchParams.get('nonce')).toBe('no-1');
     expect(url.searchParams.get('code_challenge')).toBe('cc-1');
     expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+  });
+});
+
+// This server checks the tokens itself with jose 5, which cannot verify ML-DSA-65, so it never
+// asks Portal for one (Hub ADR 004, rules 1 and 3 of decision 3).
+describe('token requests', () => {
+  const realFetch = global.fetch;
+  let bodies: URLSearchParams[];
+
+  beforeEach(() => {
+    bodies = [];
+    global.fetch = jest.fn(async (_url: unknown, init?: RequestInit) => {
+      bodies.push(new URLSearchParams(String(init?.body)));
+      return new Response(JSON.stringify({ access_token: 'at' }), { status: 200 });
+    }) as typeof fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it('asks for no token algorithm on the code exchange or on a refresh', async () => {
+    await exchangeCode(DOC, CFG, { code: 'c', redirectUri: 'http://localhost:8080/api/auth/callback', codeVerifier: 'v' });
+    await refreshTokens(DOC, CFG, 'rt');
+
+    expect(bodies.map((body) => body.get('grant_type'))).toEqual(['authorization_code', 'refresh_token']);
+    for (const body of bodies) expect(body.has('ci_token_alg')).toBe(false);
   });
 });
 

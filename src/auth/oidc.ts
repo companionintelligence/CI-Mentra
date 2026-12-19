@@ -111,6 +111,8 @@ function clientAuthHeaders(cfg: OidcConfig): Record<string, string> {
   return { Authorization: `Basic ${basic}` };
 }
 
+// Neither request sends ci_token_alg, so Portal signs these tokens Ed25519. This server checks them
+// with jose 5, which cannot verify ML-DSA-65 (Hub ADR 004, rules 1 and 3 of decision 3).
 export async function exchangeCode(
   doc: Discovery,
   cfg: OidcConfig,
