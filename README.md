@@ -102,7 +102,9 @@ CI platform. It integrates with the CI platform in four ways.
 
 ### 1. Login via CI-Portal OIDC (SSO)
 
-CI-Portal is the platform IdP (better-auth, EdDSA). CI-Mentra supports **both**
+CI-Portal is the platform IdP (better-auth). It signs tokens with Ed25519 (`EdDSA`), or with
+ML-DSA-65 when the client asks for it; CI-Mentra accepts both, checking ML-DSA-65 with
+`@noble/post-quantum` because jose 5 cannot. CI-Mentra supports **both**
 OIDC patterns; they can be enabled independently.
 
 **A. Resource server — validate a presented token.** Set `PORTAL_OIDC_ENABLED=true`

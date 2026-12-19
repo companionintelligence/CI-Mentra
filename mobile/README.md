@@ -209,6 +209,13 @@ Before sign-in works, these must be in place:
   is on Portal's allowlist for native apps. Its `jwtAccessTokenPlugin` must also include
   `ci-mentra` in `JWT_ACCESS_TOKEN_CLIENTS`: an opaque OAuth access token cannot pass
   the appliance's JWKS signature and audience checks.
+- **Token algorithm.** Before each sign-in, and on the first refresh after the app starts, the app
+  reads the appliance's `GET /api/companion/status`. When its `portalTokenAlgs` lists `ML-DSA-65`,
+  the app sends `ci_token_alg=ML-DSA-65` on the code exchange and every refresh, and Portal signs
+  the tokens with ML-DSA-65 (post-quantum) instead of Ed25519. An older appliance, or one that does
+  not answer within 3 seconds, gets Ed25519 tokens. If the appliance refuses an ML-DSA-65 token
+  anyway, the app renews once without the parameter, retries once, and asks that appliance for
+  Ed25519 only for the next 24 hours (Companion Hub ADR 004, decision 6).
 - **The appliance** runs with `PORTAL_OIDC_ENABLED=true`, `MENTRA_ALLOWED_USERS` set to the owner's email,
   `PORTAL_OIDC_AUDIENCE` left at its default (`ci-mentra`), and memory on (`MENTRA_MEMORY_ENABLED=true`
   with a memory key).
@@ -327,6 +334,8 @@ name and Bluetooth address of the last connected glasses (no pairing code). **Fo
 Companion adds `companion-settings.json` (your choices) and `companion-capture-queues-v2.json`
 (records not yet saved, partitioned by Portal subject and appliance origin). A prior
 `companion-capture-queue.json` has no owner label, so it remains on the phone but is not replayed.
+`companion-token-algs.json` lists appliance addresses that refused an ML-DSA-65 token, each with the
+time until which the app asks Portal for Ed25519 tokens for it (24 hours).
 CI-Portal tokens are kept in the device keystore, and **Sign out** removes them and deactivates
 the queue. The event feed and console live in memory and are never
 uploaded; the console records how many characters were sent to the display, not the text.

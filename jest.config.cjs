@@ -7,7 +7,14 @@ module.exports = {
     // Deno/tsc build. tsconfig.jest.json overrides "module" back to
     // CommonJS so ts-jest emits require()-based output Jest can execute.
     '^.+\\.tsx?$': ['ts-jest', { tsconfig: 'tsconfig.jest.json' }],
+    // @noble/post-quantum and its @noble dependencies ship ES modules only, so
+    // they are compiled to CommonJS too. Deno and Node load them as they are.
+    '^.+[\\\\/]node_modules[\\\\/]@noble[\\\\/].+\\.js$': [
+      'ts-jest',
+      { tsconfig: { allowJs: true, module: 'CommonJS', target: 'ES2022', isolatedModules: true } },
+    ],
   },
+  transformIgnorePatterns: ['/node_modules/(?!@noble/)'],
   testMatch: [
     '**/__tests__/**/*.ts',
     '**/*.test.ts',

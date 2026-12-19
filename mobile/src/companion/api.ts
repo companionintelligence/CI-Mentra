@@ -15,6 +15,8 @@ export interface CompanionStatus {
   provider: string;
   model: string;
   oidcEnabled: boolean;
+  /** The Portal token signatures the appliance accepts. Missing on servers older than ML-DSA-65 support. */
+  portalTokenAlgs?: string[];
 }
 
 export interface AskResult {

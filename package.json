@@ -15,6 +15,7 @@
     "site:deploy": "npm run site:build && npx --yes wrangler@4 deploy --config site/wrangler.jsonc"
   },
   "dependencies": {
+    "@noble/post-quantum": "0.8.0",
     "axios": "^1.8.1",
     "cookie-parser": "^1.4.7",
     "dotenv": "^16.4.0",

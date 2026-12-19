@@ -6,6 +6,7 @@ import {
   resolveCompanionIdentity,
   type CompanionRequest,
 } from '../middleware/companion-auth.ts';
+import { PORTAL_TOKEN_ALGS } from '../auth/portal-ml-dsa.ts';
 import * as answerService from '../agent/answer-service.ts';
 import * as companionMemory from '../memory/companion-memory.ts';
 import * as sessionHistory from '../agent/session-history.ts';
@@ -99,6 +100,9 @@ companionRouter.get(
       model: answerService.resolveDefaultModel(),
       oidcEnabled: Boolean(config.auth?.oidc?.enabled),
       loginUrl: '/api/auth/login',
+      // The Portal token signatures this server accepts. The phone app asks Portal for ML-DSA-65
+      // only when it is listed here (Companion Hub ADR 004, decision 6).
+      portalTokenAlgs: [...PORTAL_TOKEN_ALGS],
     });
   })
 );
