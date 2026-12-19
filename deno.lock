@@ -1,6 +1,7 @@
 {
   "version": "5",
   "specifiers": {
+    "npm:@noble/post-quantum@0.8.0": "0.8.0",
     "npm:@types/cookie-parser@^1.4.10": "1.4.10_@types+express@4.17.25",
     "npm:@types/express@^4.17.21": "4.17.25",
     "npm:@types/jest@^29.5.11": "29.5.14",
@@ -510,13 +511,29 @@
         "@jridgewell/sourcemap-codec"
       ]
     },
+    "@noble/curves@2.5.0": {
+      "integrity": "sha512-5PmvPl+TYtKIANX9oGbLxmwjRI2LDwO4jtu5KdHZxm+jVKpRcs8BGlBj3kZjIPkYnVMyEzEzdSXHtsuhcMuidQ==",
+      "dependencies": [
+        "@noble/hashes@2.5.0"
+      ]
+    },
     "@noble/hashes@1.8.0": {
       "integrity": "sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A=="
+    },
+    "@noble/hashes@2.5.0": {
+      "integrity": "sha512-SJV8dKyHXdSX3YveupF9LGoP5fzCZVsB0uC9m30zc0b3/K6yElQq4VKAaCnw06yr2/sznoE7FrBBFRVtiUi7nA=="
+    },
+    "@noble/post-quantum@0.8.0": {
+      "integrity": "sha512-9ce7fJde2iItyW7zUS4GH3d3xhOshmLs9+a7Lv1nKyNELuLs0ylq9+wT6ASuERGjac0wH0MqaNlMcCAJRDYAtw==",
+      "dependencies": [
+        "@noble/curves",
+        "@noble/hashes@2.5.0"
+      ]
     },
     "@paralleldrive/cuid2@2.3.1": {
       "integrity": "sha512-XO7cAxhnTZl0Yggq6jOgjiOHhbgcO4NqFqwSmQpjK3b6TEE6Uj/jfSk6wzYyemh3+I0sHirKSetjQwn5cZktFw==",
       "dependencies": [
-        "@noble/hashes"
+        "@noble/hashes@1.8.0"
       ]
     },
     "@pinojs/redact@0.4.0": {
@@ -2877,6 +2894,7 @@
   "workspace": {
     "packageJson": {
       "dependencies": [
+        "npm:@noble/post-quantum@0.8.0",
         "npm:@types/cookie-parser@^1.4.10",
         "npm:@types/express@^4.17.21",
         "npm:@types/jest@^29.5.11",

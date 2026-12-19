@@ -1,5 +1,6 @@
-import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
+import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 import { config } from '../config.ts';
+import { PORTAL_ML_DSA_ALG, portalTokenAlg, verifyPortalMlDsaJwt } from './portal-ml-dsa.ts';
 import pino from 'pino';
 
 const logger = pino({ name: 'portal-oidc' });
@@ -18,11 +19,13 @@ export interface PortalIdentity {
   claims: JWTPayload;
 }
 
+type RemoteJwks = ReturnType<typeof createRemoteJWKSet>;
+
 // Cache the remote JWKS across requests; rebuild only if the URI changes.
-let cachedJwks: JWTVerifyGetKey | undefined;
+let cachedJwks: RemoteJwks | undefined;
 let cachedJwksUri: string | undefined;
 
-function getJwks(jwksUri: string): JWTVerifyGetKey {
+function getJwks(jwksUri: string): RemoteJwks {
   if (!cachedJwks || cachedJwksUri !== jwksUri) {
     cachedJwks = createRemoteJWKSet(new URL(jwksUri));
     cachedJwksUri = jwksUri;
@@ -45,11 +48,11 @@ function extractClientId(payload: JWTPayload): string | undefined {
  * Verify a CI-Portal-issued JWT as a resource server.
  *
  * CI-Portal (better-auth) is the platform identity provider; it signs JWTs with
- * EdDSA (Ed25519) and publishes a JWKS at `<issuer>/jwks`. We validate the
- * signature against that JWKS and check `iss`/`aud`/`exp`, mirroring
- * CI-Server's PortalTokenService. Returns `null` for any invalid token (wrong
- * signer, issuer, audience, or expired) so callers can fall through to other
- * auth schemes.
+ * EdDSA (Ed25519), or ML-DSA-65 when the client asked for it, and publishes both
+ * keys at `<issuer>/jwks`. We validate the signature against that JWKS and check
+ * `iss`/`aud`/`exp`, mirroring CI-Server's PortalTokenService. Returns `null` for
+ * any invalid token (wrong signer, issuer, audience, or expired) so callers can
+ * fall through to other auth schemes.
  */
 export async function verifyPortalToken(token: string): Promise<PortalIdentity | null> {
   const portal = config.auth?.portal;
@@ -64,10 +67,13 @@ export async function verifyPortalToken(token: string): Promise<PortalIdentity |
   }
 
   try {
-    const { payload } = await jwtVerify(token, getJwks(portal.jwksUri), {
-      issuer: portal.issuer,
-      audience: portal.audience,
-    });
+    const jwks = getJwks(portal.jwksUri);
+    const claims = { issuer: portal.issuer, audience: portal.audience };
+    // jose 5 cannot check ML-DSA-65, so those tokens go to noble, with the same key set.
+    const { payload } =
+      portalTokenAlg(token) === PORTAL_ML_DSA_ALG
+        ? await verifyPortalMlDsaJwt(token, jwks, claims)
+        : await jwtVerify(token, jwks, { ...claims, algorithms: ['EdDSA'] });
 
     const email = typeof payload.email === 'string' ? payload.email : undefined;
     const name = typeof payload.name === 'string' ? payload.name : undefined;

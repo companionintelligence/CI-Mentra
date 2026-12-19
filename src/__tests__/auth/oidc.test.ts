@@ -1,4 +1,12 @@
+// Real jose, except createRemoteJWKSet, which verifyIdToken's tests replace with a local key set.
+jest.mock('jose', () => {
+  const actual = jest.requireActual('jose');
+  return { __esModule: true, ...actual, createRemoteJWKSet: jest.fn() };
+});
+
 import crypto from 'node:crypto';
+import * as jose from 'jose';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import {
   base64url,
   pkcePair,
@@ -6,6 +14,7 @@ import {
   authorizationUrl,
   exchangeCode,
   refreshTokens,
+  verifyIdToken,
   toUserClaims,
   endSessionUrl,
   type Discovery,
@@ -65,8 +74,8 @@ describe('authorizationUrl', () => {
   });
 });
 
-// This server checks the tokens itself with jose 5, which cannot verify ML-DSA-65, so it never
-// asks Portal for one (Hub ADR 004, rules 1 and 3 of decision 3).
+// This server checks its own id_token and accepts ML-DSA-65, so it asks Portal for it on the code
+// exchange and on every refresh (Companion Hub ADR 004, rule 1 of decision 3).
 describe('token requests', () => {
   const realFetch = global.fetch;
   let bodies: URLSearchParams[];
@@ -83,12 +92,58 @@ describe('token requests', () => {
     global.fetch = realFetch;
   });
 
-  it('asks for no token algorithm on the code exchange or on a refresh', async () => {
+  it('asks for ML-DSA-65 on the code exchange and on a refresh', async () => {
     await exchangeCode(DOC, CFG, { code: 'c', redirectUri: 'http://localhost:8080/api/auth/callback', codeVerifier: 'v' });
     await refreshTokens(DOC, CFG, 'rt');
 
     expect(bodies.map((body) => body.get('grant_type'))).toEqual(['authorization_code', 'refresh_token']);
-    for (const body of bodies) expect(body.has('ci_token_alg')).toBe(false);
+    for (const body of bodies) expect(body.get('ci_token_alg')).toBe('ML-DSA-65');
+  });
+});
+
+describe('verifyIdToken', () => {
+  // Portal's ML-DSA-65 test key (seed of 32 bytes of 0x01), published as Portal publishes it.
+  const key = ml_dsa65.keygen(new Uint8Array(32).fill(1));
+  const keySet = {
+    keys: [{ kty: 'AKP', alg: 'ML-DSA-65', kid: 'pq-1', pub: Buffer.from(key.publicKey).toString('base64url') }],
+  };
+  const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const idToken = (claims: Record<string, unknown>) => {
+    const input = `${b64({ alg: 'ML-DSA-65', kid: 'pq-1' })}.${b64(claims)}`;
+    return `${input}.${Buffer.from(ml_dsa65.sign(Buffer.from(input, 'ascii'), key.secretKey)).toString('base64url')}`;
+  };
+  const claims = (extra: Record<string, unknown> = {}) => ({
+    iss: DOC.issuer,
+    aud: 'ci-mentra',
+    sub: 'u1',
+    nonce: 'n-1',
+    exp: Math.floor(Date.now() / 1000) + 300,
+    ...extra,
+  });
+  const doc = DOC;
+
+  beforeAll(() => {
+    // The shape of jose's remote key set, serving this key set without a network fetch.
+    const local = jose.createLocalJWKSet(keySet as jose.JSONWebKeySet);
+    (jose.createRemoteJWKSet as jest.Mock).mockReturnValue(
+      Object.assign((header: jose.JWSHeaderParameters, token: jose.FlattenedJWSInput) => local(header, token), {
+        jwks: () => keySet,
+        reload: async () => undefined,
+        fresh: true,
+        coolingDown: false,
+        reloading: false,
+      }),
+    );
+  });
+
+  it('verifies an ML-DSA-65 id_token and its nonce', async () => {
+    const payload = await verifyIdToken(doc, CFG, idToken(claims()), 'n-1');
+    expect(payload.sub).toBe('u1');
+  });
+
+  it('refuses an ML-DSA-65 id_token for another client or with another nonce', async () => {
+    await expect(verifyIdToken(doc, CFG, idToken(claims({ aud: 'ci-hub' })), 'n-1')).rejects.toThrow();
+    await expect(verifyIdToken(doc, CFG, idToken(claims()), 'n-2')).rejects.toThrow(/nonce/);
   });
 });
 

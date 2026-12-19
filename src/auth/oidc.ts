@@ -9,6 +9,7 @@
  */
 import crypto from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
+import { PORTAL_ML_DSA_ALG, portalTokenAlg, verifyPortalMlDsaJwt } from './portal-ml-dsa.ts';
 
 /** The subset of app config the RP helpers need. */
 export interface OidcConfig {
@@ -111,8 +112,13 @@ function clientAuthHeaders(cfg: OidcConfig): Record<string, string> {
   return { Authorization: `Basic ${basic}` };
 }
 
-// Neither request sends ci_token_alg, so Portal signs these tokens Ed25519. This server checks them
-// with jose 5, which cannot verify ML-DSA-65 (Hub ADR 004, rules 1 and 3 of decision 3).
+/**
+ * Sent on the code exchange and on every refresh. This server checks its own id_token and accepts
+ * ML-DSA-65 (portal-ml-dsa.ts), so it asks Portal to sign with it (Companion Hub ADR 004, rule 1 of
+ * decision 3). A Portal without an ML-DSA key signs Ed25519, which is still accepted.
+ */
+export const TOKEN_ALG_PARAM = { ci_token_alg: PORTAL_ML_DSA_ALG } as const;
+
 export async function exchangeCode(
   doc: Discovery,
   cfg: OidcConfig,
@@ -124,6 +130,7 @@ export async function exchangeCode(
     redirect_uri: args.redirectUri,
     client_id: cfg.clientId,
     code_verifier: args.codeVerifier,
+    ...TOKEN_ALG_PARAM,
   });
   // Public clients (no secret) authenticate with client_id + PKCE in the body;
   // confidential clients use HTTP Basic.
@@ -152,6 +159,7 @@ export async function refreshTokens(
     grant_type: 'refresh_token',
     refresh_token: refreshToken,
     client_id: cfg.clientId,
+    ...TOKEN_ALG_PARAM,
   });
   const res = await fetch(doc.token_endpoint, {
     method: 'POST',
@@ -176,10 +184,12 @@ export async function verifyIdToken(
   idToken: string,
   expectedNonce: string
 ): Promise<JWTPayload> {
-  const { payload } = await jwtVerify(idToken, jwks(doc), {
-    issuer: doc.issuer,
-    audience: cfg.clientId,
-  });
+  const claims = { issuer: doc.issuer, audience: cfg.clientId };
+  // jose 5 cannot check ML-DSA-65, so those id_tokens go to noble, with the same key set.
+  const { payload } =
+    portalTokenAlg(idToken) === PORTAL_ML_DSA_ALG
+      ? await verifyPortalMlDsaJwt(idToken, jwks(doc), claims)
+      : await jwtVerify(idToken, jwks(doc), claims);
   if (payload.nonce !== expectedNonce) {
     throw new Error('OIDC nonce mismatch');
   }

@@ -117,6 +117,13 @@ describe('GET /api/companion/status', () => {
     expect(res.body.loginUrl).toBe('/api/auth/login');
   });
 
+  // The phone app asks Portal for ML-DSA-65 only when this lists it (Companion Hub ADR 004, decision 6).
+  it('lists the Portal token signatures it accepts, without a sign-in', async () => {
+    const res = await request(makeApp()).get('/api/companion/status');
+
+    expect(res.body.portalTokenAlgs).toEqual(['EdDSA', 'ML-DSA-65']);
+  });
+
   it('reports the active provider, model and memory state', async () => {
     const res = await request(makeApp()).get('/api/companion/status');
 
