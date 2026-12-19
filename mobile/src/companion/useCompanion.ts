@@ -11,7 +11,8 @@ import { useBluetoothEvent, type GlassesRuntimeState } from '@mentra/bluetooth-s
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { CompanionApiError, createCompanionApi, type CompanionApi, type CompanionStatus } from './api';
-import { currentAccessToken, signIn, signOut } from './auth';
+import { callWithToken, currentAccessToken, signIn, signOut } from './auth';
+import { ML_DSA_ALG, tokenAlg } from './tokenAlg';
 import { normalizeApplianceUrl, normalizePortalIssuer } from './config';
 import { loadQueueStore, loadSettings, saveQueueStore, saveSettings } from './persistence';
 import { ScopedCaptureQueues } from './queue';
@@ -239,13 +240,21 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
     // The memoized client updates in a React effect and may still point at the
     // previous appliance immediately after Save address.
     const client = createCompanionApi({ baseUrl: url });
-    const token = await currentAccessToken(issuer);
+    const token = await currentAccessToken(issuer, url);
     if (!token) {
       if (requestId === accountRequestRef.current) forgetActiveAccount();
       return false;
     }
     try {
-      const status = await client.status(token);
+      // Status answers 200 either way, so an ML-DSA-65 token it did not accept counts as a refusal,
+      // and is retried once with Ed25519 (Companion Hub ADR 004, decision 6).
+      const status = await callWithToken(issuer, url, token, async (presented) => {
+        const answer = await client.status(presented);
+        if (!answer.authenticated && tokenAlg(presented) === ML_DSA_ALG) {
+          throw new CompanionApiError(401, 'The appliance did not accept the ML-DSA-65 token.');
+        }
+        return answer;
+      });
       if (requestId !== accountRequestRef.current || url !== settingsRef.current.applianceUrl ||
           issuer !== settingsRef.current.portalIssuer) return false;
       if (status.authenticated && status.user?.sub) {
@@ -328,13 +337,14 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
       setBusy('Asking your companion');
       try {
         const issuer = settingsRef.current.portalIssuer;
-        const token = await currentAccessToken(issuer);
+        const url = settingsRef.current.applianceUrl;
+        const token = await currentAccessToken(issuer, url);
         if (!token) {
           showNotice('warning', 'Sign in to ask your companion.');
           return;
         }
         if (issuer !== settingsRef.current.portalIssuer || !accountRef.current) return;
-        const reply = await client.ask(token, question, 'glasses');
+        const reply = await callWithToken(issuer, url, token, (presented) => client.ask(presented, question, 'glasses'));
         setLastAnswer(reply.answer);
         log('Your companion answered.', 'success');
         if (readyRef.current) {
@@ -369,7 +379,7 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
     }
     flushingRef.current = true;
     try {
-      const token = await currentAccessToken(scope.portalIssuer);
+      const token = await currentAccessToken(scope.portalIssuer, scope.applianceUrl);
       if (!token) {
         if (queues.activeQueue === queue && queues.activeScope === scope) {
           forgetActiveAccount();
@@ -380,7 +390,9 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
       // A sign-out, account switch or address change may have happened while the token renewed.
       if (queues.activeQueue !== queue || queues.activeScope !== scope) return;
       const batch = queue.peek(FLUSH_BATCH);
-      const result = await client.capture(token, batch);
+      const result = await callWithToken(scope.portalIssuer, scope.applianceUrl, token, (presented) =>
+        client.capture(presented, batch),
+      );
       if (!result.memoryEnabled) {
         // Memory is off on the appliance, so nothing is kept. The batch is dropped, not retried.
         queue.remove(batch.map((record) => record.id));
@@ -567,7 +579,7 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
     setBusy('Signing in');
     try {
       forgetActiveAccount();
-      await signIn(settingsRef.current.portalIssuer);
+      await signIn(settingsRef.current.portalIssuer, settingsRef.current.applianceUrl);
       if (await refreshAccount()) log('Signed in to CI-Portal.', 'success');
     } catch (error) {
       showNotice('danger', `Sign-in did not finish: ${formatError(error)}`);
@@ -596,7 +608,7 @@ export function useCompanion(glasses: GlassesRuntimeState): CompanionController 
     setBusy('Taking a photo');
     try {
       const issuer = settingsRef.current.portalIssuer;
-      const token = await currentAccessToken(issuer);
+      const token = await currentAccessToken(issuer, settingsRef.current.applianceUrl);
       if (!token) {
         showNotice('warning', 'Sign in again to send the photo.');
         return;

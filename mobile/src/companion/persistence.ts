@@ -5,11 +5,13 @@ import type { CaptureRecord, CaptureKind } from './records';
 import { isQueueScope, QUEUE_LIMIT, type SavedQueue } from './queue';
 import { LEGACY_PORTAL_ISSUER } from './config';
 import type { CompanionSettings } from './settings';
+import type { Ed25519OnlyUntil } from './tokenAlg';
 
 const SETTINGS_FILE = 'companion-settings.json';
 // The old file has no owner or appliance identity. Never replay it automatically.
 const LEGACY_QUEUE_FILE = 'companion-capture-queue.json';
 const QUEUES_FILE = 'companion-capture-queues-v2.json';
+const ED25519_ONLY_FILE = 'companion-token-algs.json';
 
 const KINDS: readonly CaptureKind[] = ['speech', 'input', 'device'];
 
@@ -56,6 +58,15 @@ export function loadSettings(): Promise<unknown> {
 
 export async function saveSettings(settings: CompanionSettings): Promise<void> {
   writeJson(SETTINGS_FILE, settings);
+}
+
+/** Appliances that refused an ML-DSA-65 token, and until when they get Ed25519 tokens (tokenAlg.ts). */
+export function loadEd25519Only(): Promise<unknown> {
+  return readJson(ED25519_ONLY_FILE);
+}
+
+export async function saveEd25519Only(until: Ed25519OnlyUntil): Promise<void> {
+  writeJson(ED25519_ONLY_FILE, until);
 }
 
 export function parseQueueStore(raw: unknown): SavedQueue[] {
