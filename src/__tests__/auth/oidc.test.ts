@@ -34,6 +34,7 @@ const CFG: OidcConfig = {
   issuer: 'https://hub.companionintelligence.com/api/auth',
   clientId: 'ci-mentra',
   scopes: 'openid profile email offline_access',
+  mlDsaRequired: true,
 };
 
 describe('pkce + tokens', () => {
@@ -144,6 +145,25 @@ describe('verifyIdToken', () => {
   it('refuses an ML-DSA-65 id_token for another client or with another nonce', async () => {
     await expect(verifyIdToken(doc, CFG, idToken(claims({ aud: 'ci-hub' })), 'n-1')).rejects.toThrow();
     await expect(verifyIdToken(doc, CFG, idToken(claims()), 'n-2')).rejects.toThrow(/nonce/);
+  });
+});
+
+describe('verifyIdToken with an Ed25519 id_token', () => {
+  it('refuses it, and takes it when ML-DSA-65 is not required', async () => {
+    const pair = await jose.generateKeyPair('EdDSA', { crv: 'Ed25519' });
+    const local = jose.createLocalJWKSet({ keys: [{ ...(await jose.exportJWK(pair.publicKey)), alg: 'EdDSA', kid: 'ed-1' }] });
+    (jose.createRemoteJWKSet as jest.Mock).mockReturnValue(local);
+    const doc = { ...DOC, jwks_uri: `${DOC.jwks_uri}?ed25519` };
+    const token = await new jose.SignJWT({ nonce: 'n-1' })
+      .setProtectedHeader({ alg: 'EdDSA', kid: 'ed-1' })
+      .setIssuer(DOC.issuer)
+      .setAudience('ci-mentra')
+      .setSubject('u1')
+      .setExpirationTime('5m')
+      .sign(pair.privateKey);
+
+    await expect(verifyIdToken(doc, CFG, token, 'n-1')).rejects.toThrow(/PORTAL_ML_DSA_REQUIRED=off/);
+    await expect(verifyIdToken(doc, { ...CFG, mlDsaRequired: false }, token, 'n-1')).resolves.toMatchObject({ sub: 'u1' });
   });
 });
 

@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased
+
+- Portal tokens and the browser sign-in must be signed ML-DSA-65 (post-quantum). Ed25519 tokens are
+  refused. `PORTAL_ML_DSA_REQUIRED=off` takes them again, for a Portal with no ML-DSA-65 key.
+- The phone app no longer falls back to Ed25519 for a day when an appliance that takes only ML-DSA-65
+  refuses a token for another reason, and gets the right token when an Ed25519 one is refused.
+
 ## 1.1.0 — Bluetooth phone companion and appliance API
 
 The native iOS and Android companion uses the Mentra Bluetooth SDK to connect

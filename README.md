@@ -103,8 +103,8 @@ CI platform. It integrates with the CI platform in four ways.
 ### 1. Login via CI-Portal OIDC (SSO)
 
 CI-Portal is the platform IdP (better-auth). It signs tokens with Ed25519 (`EdDSA`), or with
-ML-DSA-65 when the client asks for it; CI-Mentra accepts both, checking ML-DSA-65 with
-`@noble/post-quantum` because jose 5 cannot. CI-Mentra supports **both**
+ML-DSA-65 when the client asks for it. CI-Mentra asks for ML-DSA-65 and accepts nothing else,
+checking it with `@noble/post-quantum` because jose 5 cannot. CI-Mentra supports **both**
 OIDC patterns; they can be enabled independently.
 
 **A. Resource server — validate a presented token.** Set `PORTAL_OIDC_ENABLED=true`
@@ -117,6 +117,7 @@ JWKS with `iss`/`aud`/`exp` checks (mirrors CI-Server's `PortalTokenService`).
 | `PORTAL_OIDC_ISSUER` | Expected `iss` — the **bare origin**, no `/api/auth` | `https://hub.ci.computer` |
 | `PORTAL_OIDC_JWKS_URI` | Portal JWKS endpoint | `<PORTAL_OIDC_ISSUER>/api/auth/jwks` |
 | `PORTAL_OIDC_AUDIENCE` | Comma-separated allowlist of accepted `aud` (client ids) | `ci-mentra` |
+| `PORTAL_ML_DSA_REQUIRED` | `off` accepts Ed25519 tokens too, here and at the browser sign-in; only for a Portal with no ML-DSA-65 key | *(required)* |
 
 A Portal token's `aud` is the client it was issued to, so by default CI-Mentra accepts
 only tokens issued to its own client, `ci-mentra`. A token Portal issued to another app,

@@ -121,7 +121,7 @@ describe('GET /api/companion/status', () => {
   it('lists the Portal token signatures it accepts, without a sign-in', async () => {
     const res = await request(makeApp()).get('/api/companion/status');
 
-    expect(res.body.portalTokenAlgs).toEqual(['EdDSA', 'ML-DSA-65']);
+    expect(res.body.portalTokenAlgs).toEqual(['ML-DSA-65']);
   });
 
   it('reports the active provider, model and memory state', async () => {

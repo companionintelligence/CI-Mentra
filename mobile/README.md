@@ -213,9 +213,11 @@ Before sign-in works, these must be in place:
   reads the appliance's `GET /api/companion/status`. When its `portalTokenAlgs` lists `ML-DSA-65`,
   the app sends `ci_token_alg=ML-DSA-65` on the code exchange and every refresh, and Portal signs
   the tokens with ML-DSA-65 (post-quantum) instead of Ed25519. An older appliance, or one that does
-  not answer within 3 seconds, gets Ed25519 tokens. If the appliance refuses an ML-DSA-65 token
-  anyway, the app renews once without the parameter, retries once, and asks that appliance for
-  Ed25519 only for the next 24 hours (Companion Hub ADR 004, decision 6).
+  not answer within 3 seconds, gets Ed25519 tokens. If an appliance that lists both refuses an
+  ML-DSA-65 token anyway, the app renews once without the parameter, retries once, and asks Portal
+  for Ed25519 for that appliance for the next 24 hours. An appliance that lists only `ML-DSA-65`, as
+  this server does, always gets it; if it refuses an Ed25519 token, the app reads the status again and
+  renews once with ML-DSA-65 (Companion Hub ADR 004, decision 6).
 - **The appliance** runs with `PORTAL_OIDC_ENABLED=true`, `MENTRA_ALLOWED_USERS` set to the owner's email,
   `PORTAL_OIDC_AUDIENCE` left at its default (`ci-mentra`), and memory on (`MENTRA_MEMORY_ENABLED=true`
   with a memory key).

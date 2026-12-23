@@ -15,6 +15,7 @@ const mockConfig = {
       jwksUri: 'https://hub.ci.computer/api/auth/jwks',
       // The default config.ts produces when PORTAL_OIDC_AUDIENCE is unset.
       audience: ['ci-mentra'] as string[],
+      mlDsaRequired: true,
     },
   },
 };
@@ -89,9 +90,15 @@ beforeEach(() => {
   mockConfig.auth.portal.enabled = true;
   mockConfig.auth.portal.issuer = 'https://hub.ci.computer/api/auth';
   mockConfig.auth.portal.audience = ['ci-mentra'];
+  mockConfig.auth.portal.mlDsaRequired = true;
 });
 
-describe('verifyPortalToken', () => {
+// PORTAL_ML_DSA_REQUIRED=off, the only setting that takes Ed25519.
+describe('verifyPortalToken with Ed25519 accepted', () => {
+  beforeEach(() => {
+    mockConfig.auth.portal.mlDsaRequired = false;
+  });
+
   it('reports enabled state from config', () => {
     expect(isPortalAuthEnabled()).toBe(true);
     mockConfig.auth.portal.enabled = false;
@@ -158,6 +165,12 @@ describe('verifyPortalToken', () => {
 });
 
 describe('verifyPortalToken with ML-DSA-65 (Companion Hub ADR 004)', () => {
+  it('refuses a good Ed25519 token', async () => {
+    expect(await verifyPortalToken(await mintToken())).toBeNull();
+    mockConfig.auth.portal.mlDsaRequired = false;
+    expect(await verifyPortalToken(await mintToken())).not.toBeNull();
+  });
+
   it('verifies the token Portal’s own signer made (fixtures/portal-ml-dsa-65-token.json)', async () => {
     mockConfig.auth.portal.issuer = 'https://hub.test';
     mockConfig.auth.portal.audience = ['ci-server'];

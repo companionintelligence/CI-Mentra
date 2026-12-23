@@ -15,11 +15,24 @@ import { errors, UnsecuredJWT, type JSONWebKeySet, type JWTPayload, type JWTVeri
 export const PORTAL_ML_DSA_ALG = 'ML-DSA-65';
 
 /**
- * The signatures this server accepts on a Portal token: Ed25519, checked by jose, and ML-DSA-65,
- * checked here. `GET /api/companion/status` lists them, so the phone app knows it may ask Portal for
- * ML-DSA-65 (Companion Hub ADR 004, decision 6).
+ * The signatures this server takes on a Portal token. ML-DSA-65 alone, unless the operator set
+ * `PORTAL_ML_DSA_REQUIRED=off`: accepting Ed25519 beside it would protect nothing, because whoever can
+ * forge Ed25519 just sends an Ed25519 token (Companion Hub ADR 004, decision 4). `GET
+ * /api/companion/status` lists them, so the phone app knows what to ask Portal for (decision 6).
  */
-export const PORTAL_TOKEN_ALGS = ['EdDSA', PORTAL_ML_DSA_ALG] as const;
+export function acceptedPortalTokenAlgs(mlDsaRequired: boolean): string[] {
+  return mlDsaRequired ? [PORTAL_ML_DSA_ALG] : ['EdDSA', PORTAL_ML_DSA_ALG];
+}
+
+/** Refuses a token that is not signed ML-DSA-65. */
+export class MlDsaRequiredError extends Error {
+  constructor() {
+    super(
+      'The token is not signed ML-DSA-65. Sign in again to get one. If your CI-Portal has no ML-DSA-65 key, set PORTAL_ML_DSA_REQUIRED=off'
+    );
+    this.name = 'MlDsaRequiredError';
+  }
+}
 
 /** FIPS 204 sizes for ML-DSA-65, checked before noble is called. */
 const PUBLIC_KEY_BYTES = 1952;

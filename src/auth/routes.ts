@@ -47,6 +47,7 @@ function oidcConfig(): OidcConfig {
     clientId: config.auth.oidc.clientId,
     clientSecret: config.auth.oidc.clientSecret || undefined,
     scopes: config.auth.oidc.scopes,
+    mlDsaRequired: config.auth.oidc.mlDsaRequired,
   };
 }
 

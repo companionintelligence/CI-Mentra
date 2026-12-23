@@ -8,13 +8,14 @@ import { CompanionApiError } from './api';
 import { PORTAL_CLIENT_ID, PORTAL_SCOPES, REDIRECT_PATH, REDIRECT_SCHEME, portalDiscoveryIssuer } from './config';
 import { loadEd25519Only, saveEd25519Only } from './persistence';
 import {
-  applianceAcceptsMlDsa,
+  applianceMlDsaSupport,
   ED25519_ONLY_MS,
   ML_DSA_ALG,
   parseEd25519Only,
   tokenAlg,
   tokenAlgParams,
   type Ed25519OnlyUntil,
+  type MlDsaSupport,
 } from './tokenAlg';
 import { needsRefresh, parseStoredTokens, tokensFromResponse, type StoredTokens } from './tokens';
 
@@ -118,11 +119,12 @@ export async function signOut(): Promise<void> {
 // Asking for ML-DSA-65 (Companion Hub ADR 004, decision 6). The app reads the appliance's status before
 // each sign-in and before the first refresh after it starts, and asks Portal for ML-DSA-65 on the code
 // exchange and every refresh while the appliance lists it. An appliance that refuses an ML-DSA-65 token
-// anyway is remembered as Ed25519-only for 24 hours (fallBackToEd25519).
+// anyway is remembered as Ed25519-only for 24 hours, unless it takes nothing else: then the refusal has
+// another reason, such as an account that is not the owner's (tokenAfterRefusal).
 
 let ed25519Only: Promise<Ed25519OnlyUntil> | null = null;
 /** What each appliance's status said, read at most once per sign-in and once per app start. */
-const statusReads = new Map<string, Promise<boolean>>();
+const statusReads = new Map<string, Promise<MlDsaSupport>>();
 
 function rememberedEd25519Only(): Promise<Ed25519OnlyUntil> {
   ed25519Only ??= loadEd25519Only().then(parseEd25519Only, () => ({}));
@@ -131,12 +133,13 @@ function rememberedEd25519Only(): Promise<Ed25519OnlyUntil> {
 
 async function asksForMlDsa(applianceUrl: string | undefined, readAgain: boolean): Promise<boolean> {
   if (!applianceUrl) return false;
-  const until = (await rememberedEd25519Only())[applianceUrl];
-  if (until !== undefined && until > Date.now()) return false;
   if (readAgain || !statusReads.has(applianceUrl)) {
-    statusReads.set(applianceUrl, applianceAcceptsMlDsa(applianceUrl));
+    statusReads.set(applianceUrl, applianceMlDsaSupport(applianceUrl));
   }
-  return statusReads.get(applianceUrl)!;
+  const support = await statusReads.get(applianceUrl)!;
+  if (support !== 'accepted') return support === 'required';
+  const until = (await rememberedEd25519Only())[applianceUrl];
+  return until === undefined || until <= Date.now();
 }
 
 async function rememberEd25519Only(applianceUrl: string): Promise<void> {
@@ -264,37 +267,48 @@ export async function currentAccessToken(issuer: string, applianceUrl?: string):
 }
 
 /**
- * The appliance refused this ML-DSA-65 token: remember it as Ed25519-only for 24 hours, and renew once
- * without asking for ML-DSA-65. Returns the Ed25519 token to retry with, or null when the refused token
- * was not ML-DSA-65 or there is nothing to renew with (then the next sign-in asks for Ed25519).
+ * The appliance refused this token: get one with the other signature, when that may be why. Reads the
+ * appliance's status again first, since the last read may have failed or the appliance been updated.
+ *
+ * - An ML-DSA-65 token, and the appliance also takes Ed25519: remember it as Ed25519-only for 24 hours.
+ * - An Ed25519 token, and the appliance takes ML-DSA-65: ask for ML-DSA-65.
+ *
+ * Returns the token to retry with, or null when the signature is not the reason or there is nothing to
+ * renew with (then the next sign-in asks for the right one).
  */
-export async function fallBackToEd25519(
+export async function tokenAfterRefusal(
   issuer: string,
   applianceUrl: string,
   refusedToken: string,
 ): Promise<string | null> {
-  if (tokenAlg(refusedToken) !== ML_DSA_ALG) {
+  const refusedMlDsa = tokenAlg(refusedToken) === ML_DSA_ALG;
+  statusReads.set(applianceUrl, applianceMlDsaSupport(applianceUrl));
+  const support = await statusReads.get(applianceUrl)!;
+  if (refusedMlDsa) {
+    if (support === 'required') return null;
+    await rememberEd25519Only(applianceUrl);
+  } else if (!(await asksForMlDsa(applianceUrl, false))) {
     return null;
   }
-  await rememberEd25519Only(applianceUrl);
+  const isOther = (token: string) => (tokenAlg(token) === ML_DSA_ALG) !== refusedMlDsa;
   const before = await loadSession(issuer);
   if (!before) {
     return null;
   }
-  // A renewal already under way may still ask for ML-DSA-65; let it finish, then look again.
+  // A renewal already under way may still ask for the refused signature; let it finish, then look again.
   await renewals.get(before.id);
   const session = await loadSession(issuer);
   if (!session) {
     return null;
   }
-  // Another request may have got an Ed25519 token already; otherwise renew once, now without ML-DSA-65.
-  const tokens = tokenAlg(session.tokens.accessToken) === ML_DSA_ALG ? await renew(session, applianceUrl) : session.tokens;
-  return tokens && tokenAlg(tokens.accessToken) !== ML_DSA_ALG ? tokens.accessToken : null;
+  // Another request may have got the other kind already; otherwise renew once.
+  const tokens = isOther(session.tokens.accessToken) ? session.tokens : await renew(session, applianceUrl);
+  return tokens && isOther(tokens.accessToken) ? tokens.accessToken : null;
 }
 
 /**
- * Runs `call` with `token`. When the appliance refuses an ML-DSA-65 token with 401, it falls back to
- * Ed25519 (fallBackToEd25519) and retries once. Any other failure, or a second refusal, is thrown.
+ * Runs `call` with `token`. When the appliance refuses it with 401 and may take the other signature, it
+ * gets such a token (tokenAfterRefusal) and retries once. Any other failure, or a second refusal, is thrown.
  */
 export async function callWithToken<T>(
   issuer: string,
@@ -308,7 +322,7 @@ export async function callWithToken<T>(
     if (!(error instanceof CompanionApiError) || error.status !== 401) {
       throw error;
     }
-    const retry = await fallBackToEd25519(issuer, applianceUrl, token);
+    const retry = await tokenAfterRefusal(issuer, applianceUrl, token);
     if (!retry) {
       throw error;
     }
