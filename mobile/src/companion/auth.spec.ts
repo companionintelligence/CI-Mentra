@@ -261,6 +261,39 @@ describe('falling back to Ed25519 when the appliance refuses ML-DSA-65', () => {
     expect(mockSaved.ed25519Only).toBeNull();
   });
 
+  it('keeps to ML-DSA-65 when the appliance takes nothing else, whatever the refusal was for', async () => {
+    await signInWithMlDsa();
+    statusAnswers(['ML-DSA-65']);
+    const call = jest.fn(async () => { throw refused(); });
+
+    await expect(callWithToken(OTHER_ISSUER, APPLIANCE, ML_DSA_TOKEN, call)).rejects.toBeInstanceOf(CompanionApiError);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(mockSaved.ed25519Only).toBeNull();
+
+    // An appliance remembered from before it was updated is asked for ML-DSA-65 all the same.
+    mockSaved.ed25519Only = { [APPLIANCE]: Date.now() + ED25519_ONLY_MS };
+    resetTokenAlgStateForTests();
+    await signIn(OTHER_ISSUER, APPLIANCE);
+    expect(exchangeParams(1)).toEqual({ code_verifier: 'verifier', ci_token_alg: 'ML-DSA-65' });
+  });
+
+  it('gets an ML-DSA-65 token when the appliance requires it but its status could not be read at sign-in', async () => {
+    mockFetch.mockRejectedValue(new TypeError('Network request failed'));
+    mockExchange.mockResolvedValue({ accessToken: ED25519_TOKEN, refreshToken: 'refresh', expiresIn: 3600 });
+    mockRefresh.mockResolvedValue({ accessToken: ML_DSA_TOKEN, expiresIn: 3600 });
+    await signIn(OTHER_ISSUER, APPLIANCE);
+    statusAnswers(['ML-DSA-65']);
+    const call = jest.fn(async (token: string) => {
+      if (token === ED25519_TOKEN) throw refused();
+      return 'saved';
+    });
+
+    expect(await callWithToken(OTHER_ISSUER, APPLIANCE, ED25519_TOKEN, call)).toBe('saved');
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    expect(refreshParams()).toEqual({ ci_token_alg: 'ML-DSA-65' });
+  });
+
   it('does not fall back for other failures', async () => {
     await signInWithMlDsa();
     const call = jest.fn(async () => { throw new CompanionApiError(0, 'Could not reach the appliance.'); });

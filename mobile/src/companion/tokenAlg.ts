@@ -36,16 +36,21 @@ export function tokenAlg(token: string): string | null {
   }
 }
 
+/** What an appliance says about ML-DSA-65: the only signature it takes, one of them, or not listed. */
+export type MlDsaSupport = 'required' | 'accepted' | 'none';
+
 /**
- * True when the appliance's `GET /api/companion/status` lists ML-DSA-65 in `portalTokenAlgs`. Any
- * failure, a timeout, or a server that does not report the field means false: sign-in goes on with Ed25519.
+ * What the appliance's `GET /api/companion/status` says in `portalTokenAlgs`. Any failure, a timeout, or a
+ * server that does not report the field means 'none': sign-in goes on with Ed25519.
  */
-export async function applianceAcceptsMlDsa(baseUrl: string, fetchImpl?: typeof fetch): Promise<boolean> {
+export async function applianceMlDsaSupport(baseUrl: string, fetchImpl?: typeof fetch): Promise<MlDsaSupport> {
   try {
     const status = await createCompanionApi({ baseUrl, fetch: fetchImpl, timeoutMs: STATUS_TIMEOUT_MS }).status();
-    return Array.isArray(status.portalTokenAlgs) && status.portalTokenAlgs.includes(ML_DSA_ALG);
+    const algs: unknown[] = Array.isArray(status.portalTokenAlgs) ? status.portalTokenAlgs : [];
+    if (!algs.includes(ML_DSA_ALG)) return 'none';
+    return algs.includes('EdDSA') ? 'accepted' : 'required';
   } catch {
-    return false;
+    return 'none';
   }
 }
 

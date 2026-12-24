@@ -9,7 +9,7 @@
  */
 import crypto from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
-import { PORTAL_ML_DSA_ALG, portalTokenAlg, verifyPortalMlDsaJwt } from './portal-ml-dsa.ts';
+import { MlDsaRequiredError, PORTAL_ML_DSA_ALG, portalTokenAlg, verifyPortalMlDsaJwt } from './portal-ml-dsa.ts';
 
 /** The subset of app config the RP helpers need. */
 export interface OidcConfig {
@@ -17,6 +17,8 @@ export interface OidcConfig {
   clientId: string;
   clientSecret?: string;
   scopes: string;
+  /** Refuse an id_token that is not signed ML-DSA-65. */
+  mlDsaRequired: boolean;
 }
 
 export interface Discovery {
@@ -115,7 +117,8 @@ function clientAuthHeaders(cfg: OidcConfig): Record<string, string> {
 /**
  * Sent on the code exchange and on every refresh. This server checks its own id_token and accepts
  * ML-DSA-65 (portal-ml-dsa.ts), so it asks Portal to sign with it (Companion Hub ADR 004, rule 1 of
- * decision 3). A Portal without an ML-DSA key signs Ed25519, which is still accepted.
+ * decision 3). A Portal without an ML-DSA key signs Ed25519, which is refused unless
+ * `PORTAL_ML_DSA_REQUIRED=off`.
  */
 export const TOKEN_ALG_PARAM = { ci_token_alg: PORTAL_ML_DSA_ALG } as const;
 
@@ -185,11 +188,12 @@ export async function verifyIdToken(
   expectedNonce: string
 ): Promise<JWTPayload> {
   const claims = { issuer: doc.issuer, audience: cfg.clientId };
+  const mlDsa = portalTokenAlg(idToken) === PORTAL_ML_DSA_ALG;
+  if (!mlDsa && cfg.mlDsaRequired) throw new MlDsaRequiredError();
   // jose 5 cannot check ML-DSA-65, so those id_tokens go to noble, with the same key set.
-  const { payload } =
-    portalTokenAlg(idToken) === PORTAL_ML_DSA_ALG
-      ? await verifyPortalMlDsaJwt(idToken, jwks(doc), claims)
-      : await jwtVerify(idToken, jwks(doc), claims);
+  const { payload } = mlDsa
+    ? await verifyPortalMlDsaJwt(idToken, jwks(doc), claims)
+    : await jwtVerify(idToken, jwks(doc), claims);
   if (payload.nonce !== expectedNonce) {
     throw new Error('OIDC nonce mismatch');
   }

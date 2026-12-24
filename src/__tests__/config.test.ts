@@ -120,6 +120,19 @@ describe('config', () => {
     }
   );
 
+  it.each([
+    [undefined, true],
+    ['', true],
+    ['false', true],
+    [' OFF ', false],
+  ])('PORTAL_ML_DSA_REQUIRED=%j requires ML-DSA-65: %s', async (raw, required) => {
+    if (raw === undefined) delete process.env.PORTAL_ML_DSA_REQUIRED;
+    else process.env.PORTAL_ML_DSA_REQUIRED = raw;
+    const { config } = await import('../config.ts');
+    expect(config.auth.portal.mlDsaRequired).toBe(required);
+    expect(config.auth.oidc.mlDsaRequired).toBe(required);
+  });
+
   it('enables Portal OIDC when PORTAL_OIDC_ENABLED is truthy', async () => {
     process.env.PORTAL_OIDC_ENABLED = 'true';
     const { config } = await import('../config.ts');

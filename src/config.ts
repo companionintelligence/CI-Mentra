@@ -33,6 +33,12 @@ const portalIssuer = normalizeBaseUrl(
 );
 
 /**
+ * Whether a CI-Portal token must be signed ML-DSA-65 (post-quantum), here and at the browser sign-in.
+ * `PORTAL_ML_DSA_REQUIRED=off` takes Ed25519 again, for a Portal that has no ML-DSA-65 key.
+ */
+const mlDsaRequired = (process.env.PORTAL_ML_DSA_REQUIRED ?? '').trim().toLowerCase() !== 'off';
+
+/**
  * Accepted `aud` values for a presented CI-Portal token, from a comma-separated
  * list. A list with no entries (unset, empty, or only commas and spaces) means
  * the default rather than an empty list, because an empty list would skip the
@@ -131,6 +137,7 @@ export const config = {
       // such as a Hub or a Companion Memory, belongs to that app. List another
       // client id only for a client that is meant to call this appliance.
       audience: parseAudience(process.env.PORTAL_OIDC_AUDIENCE),
+      mlDsaRequired,
     },
     oidc: {
       enabled: isTruthy(process.env.MENTRA_OIDC_ENABLED),
@@ -141,6 +148,7 @@ export const config = {
       clientId: process.env.MENTRA_OIDC_CLIENT_ID || DEFAULT_PORTAL_AUDIENCE,
       clientSecret: process.env.MENTRA_OIDC_CLIENT_SECRET || '',
       scopes: process.env.MENTRA_OIDC_SCOPES || 'openid profile email offline_access',
+      mlDsaRequired,
       // Optional explicit redirect URI; otherwise derived from the request as
       // `${proto}://${host}/api/auth/callback`.
       redirectUri: process.env.MENTRA_OIDC_REDIRECT_URI || '',
