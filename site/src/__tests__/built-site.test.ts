@@ -213,6 +213,16 @@ describe('built site', () => {
     }
   });
 
+  it('gives the browser demo one primary entry and explains phone availability', () => {
+    const page = read('index.html');
+    const intro = page.slice(page.indexOf('<header'), page.indexOf('</section>'));
+    expect(hrefs(intro).filter((link) => link === '/app/')).toHaveLength(1);
+    expect(intro).toContain('class="btn btn--primary" href="/app/"');
+    expect(intro).toContain('sample replies');
+    expect(intro).toContain('href="#apps">iOS and Android apps in development');
+    expect(intro).toContain('href="#how"');
+  });
+
   it('tells visitors it is a developer preview and does not overclaim privacy', () => {
     const html = read('index.html');
     expect(html).toContain('Developer preview');
